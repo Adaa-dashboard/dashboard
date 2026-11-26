@@ -69,7 +69,9 @@ const KIND_SHORT: Record<string, string> = { kpi: "مؤشرات", init: "مبا�
 /** الكلمة تحت العدد في قلب الحلقة — اسم النوع لا «بنداً» */
 const KIND_UNIT: Record<string, string> = { kpi: "مؤشر", init: "مبادرة", win: "مكاسب" };
 /** شرحُ قاعدة الإنجاز — في تلميح النسبة، فلا شرح مكتوبٌ في الصفحة */
-const DONE_TIP = "المنجَز: المبادرة والمكسب «مكتملة»، والمؤشر بلغ مستهدف ربعه «وفق المسار»";
+const DONE_TIP =
+  "المنجَز: المبادرة والمكسب «مكتملة»، والمؤشر بلغ مستهدف ربعه «وفق المسار»."
+  + " والمؤشر «لا يقاس» خارج الحساب فلا يخفض النسبة";
 const KINDS = ["kpi", "init", "win"] as const;
 /** نصّ شريط الإضافة في ذيل كل عمود */
 const ADD_LABEL: Record<string, string> = {
@@ -280,7 +282,11 @@ function OpKind({
   const sts = statusesOf(k);
   const sc = (x: string) => rows.filter((r) => stOf(r.data) === x).length;
   const done = sc(DONE_ST[k]);
-  const pct = n ? Math.round((100 * done) / n) : 0;
+  /* **«لا يقاس» خارج المقام** — بطلب صاحبة المنصة: المؤشر الذي لا
+     يُقاس لا يُحكم عليه بإنجازٍ ولا بتقصير، فعدُّه في المقام يخفض
+     النسبة بما ليس ذنبَ أحد */
+  const base = k === "kpi" ? n - sc(NO_MEASURE) : n;
+  const pct = base ? Math.round((100 * done) / base) : 0;
   return (
     <button className="opk" style={{ ["--c" as string]: KIND_COLOR[k] }} onClick={onOpen}
             title={t(`عرض ${KIND_LABEL[k][0]} وحدها`, `Show only ${KIND_LABEL[k][1]}`)}>
@@ -293,8 +299,8 @@ function OpKind({
           هنا لا يضيف خبراً — بطلب صاحبة المنصة */}
       <span className="n" title={DONE_TIP}>{pct}%</span>
       <span className="nl" title={DONE_TIP}>
-        {t(`نسبة إنجاز ${KIND_LABEL[k][0]} · ${done} من ${n}`,
-           `${KIND_LABEL[k][1]} completed · ${done} of ${n}`)}
+        {t(`نسبة إنجاز ${KIND_LABEL[k][0]} · ${done} من ${base}`,
+           `${KIND_LABEL[k][1]} completed · ${done} of ${base}`)}
       </span>
       <span className="bd">
         <span className="lg">
@@ -339,7 +345,11 @@ function OpDash({
   /* المنجَز في الخطة كلها: جمعُ المنجَز في الأنواع الثلاثة بقاعدة
      كلٍّ منها — فنسبةُ الخطة ونِسَبُ بطاقاتها شيءٌ واحد */
   const doneAll = rows.filter((r) => isDone(txt(r.data.kind), stOf(r.data))).length;
-  const donePct = tot ? Math.round((100 * doneAll) / tot) : 0;
+  /* ومقامُها يُسقط المؤشرات التي لا تُقاس، كبطاقة المؤشرات تماماً */
+  const doneBase = rows.filter(
+    (r) => !(txt(r.data.kind) === "kpi" && stOf(r.data) === NO_MEASURE),
+  ).length;
+  const donePct = doneBase ? Math.round((100 * doneAll) / doneBase) : 0;
 
   if (!tot) return <div className="op-none">{t("لا توجد بنود في الخطة بعد", "The plan is empty")}</div>;
 
