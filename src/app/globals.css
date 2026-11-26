@@ -14703,6 +14703,9 @@ select.qsel:hover { border-color: color-mix(in srgb, var(--g-700) 35%, var(--lin
   font-family: "Noto Kufi Arabic", sans-serif; font-size: 34px; font-weight: 800;
   color: var(--text); line-height: 1; flex: 1;
 }
+/* فاصلٌ بين «إجمالي العناصر» و«نسبة إنجاز الخطة» في الصندوق نفسه */
+.opo .tot .sep { display: block; height: 1px; background: var(--border); margin: 13px 0 11px; }
+.opo .tot b.g { color: var(--g-700); }
 .opo .bar { display: flex; height: 42px; border-radius: 11px; overflow: hidden; }
 .opo .bar > span {
   display: grid; place-items: center; min-width: 0;

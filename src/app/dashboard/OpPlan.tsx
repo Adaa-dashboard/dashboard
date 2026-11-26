@@ -20,6 +20,7 @@ import { IconDown, IconUp, IconKpi, IconBulb, IconBolt, IconTarget, IconLayers }
 import { writeXlsx, readXlsxSheets } from "@/lib/sheet";
 import {
   OP_STATUSES, KPI_STATUSES, ALL_STATUSES, statusesOf, toneOf, TONE_LABEL, OP_TONES, NO_MEASURE,
+  DONE_ST, isDone,
   quarters, onTrack, opStatus, opShares, opNames,
   xlBook, xlParseBook, type XlRow, type XlPlan,
 } from "@/lib/opxl";
@@ -65,6 +66,10 @@ const KIND_LABEL: Record<string, [string, string]> = {
 };
 /** مختصرٌ لشرائح البطاقة — «المكاسب السريعة» لا تسع في صفٍّ واحد */
 const KIND_SHORT: Record<string, string> = { kpi: "مؤشرات", init: "مبادرات", win: "مكاسب" };
+/** الكلمة تحت العدد في قلب الحلقة — اسم النوع لا «بنداً» */
+const KIND_UNIT: Record<string, string> = { kpi: "مؤشر", init: "مبادرة", win: "مكاسب" };
+/** شرحُ قاعدة الإنجاز — في تلميح النسبة، فلا شرح مكتوبٌ في الصفحة */
+const DONE_TIP = "المنجَز: المبادرة والمكسب «مكتملة»، والمؤشر بلغ مستهدف ربعه «وفق المسار»";
 const KINDS = ["kpi", "init", "win"] as const;
 /** نصّ شريط الإضافة في ذيل كل عمود */
 const ADD_LABEL: Record<string, string> = {
@@ -274,6 +279,8 @@ function OpKind({
   /* المؤشر لا «يكتمل»، فسلّمه غير سلّم المبادرات والمكاسب */
   const sts = statusesOf(k);
   const sc = (x: string) => rows.filter((r) => stOf(r.data) === x).length;
+  const done = sc(DONE_ST[k]);
+  const pct = n ? Math.round((100 * done) / n) : 0;
   return (
     <button className="opk" style={{ ["--c" as string]: KIND_COLOR[k] }} onClick={onOpen}
             title={t(`عرض ${KIND_LABEL[k][0]} وحدها`, `Show only ${KIND_LABEL[k][1]}`)}>
@@ -282,8 +289,13 @@ function OpKind({
         <span className="t">{t(KIND_LABEL[k][0], KIND_LABEL[k][1])}</span>
         <span className="ic"><Ic size={20} /></span>
       </span>
-      <span className="n">{n}</span>
-      <span className="nl">{t(`إجمالي ${KIND_LABEL[k][0]}`, `Total ${KIND_LABEL[k][1]}`)}</span>
+      {/* **النسبة فوق لا العدد**: العدد في قلب الحلقة تحتُ، وتكراره
+          هنا لا يضيف خبراً — بطلب صاحبة المنصة */}
+      <span className="n" title={DONE_TIP}>{pct}%</span>
+      <span className="nl" title={DONE_TIP}>
+        {t(`نسبة إنجاز ${KIND_LABEL[k][0]} · ${done} من ${n}`,
+           `${KIND_LABEL[k][1]} completed · ${done} of ${n}`)}
+      </span>
       <span className="bd">
         <span className="lg">
           {/* النقطة أولاً قبل اسم الحالة — لا ملتصقةً بعددها */}
@@ -303,7 +315,7 @@ function OpKind({
             w={12}
             parts={sts.map((x) => ({ v: sc(x), c: ST_COLOR[x] }))}
             mid={String(n)}
-            sub={t("بنداً", "items")}
+            sub={t(KIND_UNIT[k], "items")}
           />
         </span>
       </span>
@@ -324,6 +336,10 @@ function OpDash({
   /* السلّمان يلتقيان في أربع درجات — وإلا لزم الشريطَ ثماني شرائح */
   const sc = (x: string) => rows.filter((r) => toneOf(stOf(r.data)) === x).length;
   const ofKind = (k: string) => rows.filter((r) => txt(r.data.kind) === k);
+  /* المنجَز في الخطة كلها: جمعُ المنجَز في الأنواع الثلاثة بقاعدة
+     كلٍّ منها — فنسبةُ الخطة ونِسَبُ بطاقاتها شيءٌ واحد */
+  const doneAll = rows.filter((r) => isDone(txt(r.data.kind), stOf(r.data))).length;
+  const donePct = tot ? Math.round((100 * doneAll) / tot) : 0;
 
   if (!tot) return <div className="op-none">{t("لا توجد بنود في الخطة بعد", "The plan is empty")}</div>;
 
@@ -368,6 +384,15 @@ function OpDash({
             <span className="r">
               <b>{tot}</b>
               <IconLayers size={22} />
+            </span>
+            {/* **نسبة إنجاز الخطة** بالقاعدة نفسها التي تُحسب بها
+                نسبةُ كل نوع، فمجموع المنجَز في الأنواع الثلاثة هو
+                بسطُها — بطلب صاحبة المنصة */}
+            <span className="sep" aria-hidden />
+            <span className="l" title={DONE_TIP}>{t("نسبة إنجاز الخطة", "Plan completion")}</span>
+            <span className="r" title={DONE_TIP}>
+              <b className="g">{donePct}%</b>
+              <IconTarget size={22} />
             </span>
           </div>
         </div>
@@ -1454,9 +1479,9 @@ export function OpPlanCard({ t }: { t: T }) {
                   w={14}
                   parts={sts.map((x) => ({ v: sc(x), c: ST_COLOR[x] }))}
                   mid={String(rs.length)}
-                  /* كلمةٌ واحدة تحت الرقم لا اسم البطاقة: الاسم
-                     في رأسها فوقُ، وتكراره في قلب الحلقة حشو */
-                  sub={t("بنداً", "items")}
+                  /* كلمةُ النوع تحت الرقم — «مؤشر» و«مبادرة»
+                     و«مكاسب» بدل «بنداً»، بطلب صاحبة المنصة */
+                  sub={t(KIND_UNIT[k], "items")}
                 />
               </span>
               {/* صنفٌ خاصٌّ بهذه البطاقة لا `lg` الصفحة، وترتيبه

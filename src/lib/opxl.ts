@@ -74,6 +74,17 @@ export const OP_TONE: Record<string, OpTone> = {
   "لم تبدأ": "none",
 };
 export const toneOf = (st: string): OpTone => OP_TONE[st] ?? "none";
+/** **البند المنجَز**: المبادرة والمكسب السريع يكتملان، والمؤشر لا
+    «يكتمل» — سلّمه غير سلّمهما — فإنجازه بلوغُ مستهدف ربعه
+    («وفق المسار»). وعليه تُحسب نسبة الإنجاز في البطاقات الثلاث
+    وفي الخطة كلها، فلا نسبتان مختلفتان للشيء الواحد. */
+export const DONE_ST: Record<string, string> = {
+  kpi: "وفق المسار",
+  init: "مكتملة",
+  win: "مكتملة",
+};
+export const isDone = (kind: string, st: string) => st === (DONE_ST[kind] ?? "مكتملة");
+
 /** درجات الشريط من الأحسن إلى الأسوأ */
 export const OP_TONES: OpTone[] = ["done", "ok", "warn", "bad", "none"];
 /** عنوان كل درجة في الشريط الإجمالي — بلغة سلّم المؤشرات */
