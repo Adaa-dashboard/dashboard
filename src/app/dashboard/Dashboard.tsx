@@ -3,6 +3,7 @@
 import { asset } from "@/lib/base";
 
 import { apiFetch } from "@/lib/api";
+import { sb } from "@/lib/supa";
 import { subscribeUndo, undoSnapshot, undoServerSnapshot } from "@/lib/undoBus";
 
 import type { ReactElement, ReactNode } from "react";
@@ -373,6 +374,7 @@ export default function Dashboard({ me }: { me: Me }) {
   const [grp, setGrp] = useState<"work" | "more" | null>(null);
   const t = useCallback((ar: string, en: string) => (lang === "en" ? en : ar), [lang]);
   const [pwOpen, setPwOpen] = useState(false);
+  const [devOpen, setDevOpen] = useState(false);
   const [notesOpen, setNotesOpen] = useState(false);
   const pins = usePins();
   const tick = useTicker();
@@ -956,6 +958,15 @@ export default function Dashboard({ me }: { me: Me }) {
               className="sheet-item"
               onClick={() => {
                 setSheet(false);
+                setDevOpen(true);
+              }}
+            >
+              {t("أجهزتي الداخلة", "My devices")}
+            </button>
+            <button
+              className="sheet-item"
+              onClick={() => {
+                setSheet(false);
                 setPwOpen(true);
               }}
             >
@@ -979,6 +990,7 @@ export default function Dashboard({ me }: { me: Me }) {
       )}
 
       {pwOpen && <PasswordModal onClose={() => setPwOpen(false)} t={t} />}
+      {devOpen && <DevicesModal onClose={() => setDevOpen(false)} t={t} />}
       {backupOpen && (
         <Backup me={me} refData={refData} t={t} onClose={() => setBackupOpen(false)} />
       )}
@@ -1046,6 +1058,127 @@ function PasswordModal({
           <button className="btn btn-ghost" onClick={onClose}>
             {t("إغلاق", "Close")}
           </button>
+        </div>
+      </div>
+    </div>
+  );
+}
+
+/* ============ أجهزتي الداخلة ============
+   من يدخل بحسابي الآن، ومن أي جهاز، ومتى كان آخر نشاطٍ له — ولكلٍّ
+   زرُّ إخراج. البيانات من `perf_my_devices` و`perf_device_end`،
+   وكلتاهما تتحقّقان في القاعدة أن الجلسة لحسابي أنا. */
+type MyDev = {
+  id: string; agent: string | null;
+  first_seen: string; last_seen: string; is_current: boolean;
+};
+function DevicesModal({
+  onClose, t,
+}: {
+  onClose: () => void;
+  t: (ar: string, en: string) => string;
+}) {
+  const [rows, setRows] = useState<MyDev[]>([]);
+  const [err, setErr] = useState("");
+  const [busy, setBusy] = useState("");
+  const [loading, setLoading] = useState(true);
+
+  const load = useCallback(async () => {
+    setLoading(true);
+    const { data, error } = await sb().rpc("perf_my_devices");
+    setErr(error ? String(error.message || error) : "");
+    setRows(error ? [] : ((data || []) as MyDev[]));
+    setLoading(false);
+  }, []);
+  useEffect(() => {
+    void load();
+  }, [load]);
+
+  async function end(d: MyDev) {
+    if (!confirm(d.is_current
+      ? t("هذا هو جهازك الحالي — إخراجه يعيدك إلى شاشة الدخول. متابعة؟", "Sign out this device?")
+      : t(`إخراج «${d.agent || "جهاز"}» من حسابك؟`, "Sign out this device?"))) return;
+    setBusy(d.id);
+    const { error } = await sb().rpc("perf_device_end", { p_id: d.id });
+    setBusy("");
+    if (error) return setErr(String(error.message || error));
+    if (d.is_current) return window.location.reload();
+    void load();
+  }
+
+  const others = rows.filter((x) => !x.is_current);
+  async function endAll() {
+    if (!confirm(t(`إخراج ${others.length} جهازاً من حسابك؟ سيبقى جهازك الحالي وحده.`, "Sign out all other devices?"))) return;
+    setBusy("all");
+    for (const d of others) await sb().rpc("perf_device_end", { p_id: d.id });
+    setBusy("");
+    void load();
+  }
+
+  const when2 = (iso: string) => {
+    const d = new Date(iso);
+    if (isNaN(d.getTime())) return "—";
+    const hh = String(d.getHours()).padStart(2, "0");
+    const mm = String(d.getMinutes()).padStart(2, "0");
+    return `${d.getDate()}/${d.getMonth() + 1}/${d.getFullYear()} · ${hh}:${mm}`;
+  };
+
+  return (
+    <div className="modal-overlay" onClick={onClose}>
+      <div className="modal task-modal" onClick={(e) => e.stopPropagation()}>
+        <div className="m-h">
+          <h3>{t("أجهزتي الداخلة", "My devices")}</h3>
+          <button className="mx" onClick={onClose} aria-label="close">✕</button>
+        </div>
+        <div className="m-b">
+          {err && <div className="alert alert-error">{err}</div>}
+          {loading ? (
+            <div className="empty">{t("جارٍ التحميل...", "Loading...")}</div>
+          ) : rows.length === 0 ? (
+            <div className="empty">{t("لا أجهزة مسجَّلة بعد.", "No devices yet.")}</div>
+          ) : (
+            <>
+              <p className="muted">
+                {t(`${rows.length} جهازاً يدخل بحسابك الآن. ما لا تعرفينه أخرجيه، ثم غيّري كلمة المرور.`,
+                   `${rows.length} devices are signed in.`)}
+              </p>
+              <table className="users-tbl au-tbl">
+                <thead>
+                  <tr>
+                    <th>{t("الجهاز", "Device")}</th>
+                    <th>{t("أول دخول", "First sign-in")}</th>
+                    <th>{t("آخر نشاط", "Last activity")}</th>
+                    <th />
+                  </tr>
+                </thead>
+                <tbody>
+                  {rows.map((d) => (
+                    <tr key={d.id}>
+                      <td>
+                        {d.agent || t("جهاز غير معروف", "Unknown")}
+                        {d.is_current && <span className="au-x">{t("جهازك الحالي", "this device")}</span>}
+                      </td>
+                      <td>{when2(d.first_seen)}</td>
+                      <td>{when2(d.last_seen)}</td>
+                      <td>
+                        <button className="btn btn-sm" disabled={!!busy} onClick={() => void end(d)}>
+                          {busy === d.id ? t("جارٍ...", "...") : t("إخراج", "Sign out")}
+                        </button>
+                      </td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </>
+          )}
+        </div>
+        <div className="m-f">
+          {others.length > 0 && (
+            <button className="btn" disabled={!!busy} onClick={() => void endAll()}>
+              {busy === "all" ? t("جارٍ...", "...") : t("إخراج كل الأجهزة الأخرى", "Sign out all others")}
+            </button>
+          )}
+          <button className="btn btn-ghost" onClick={onClose}>{t("إغلاق", "Close")}</button>
         </div>
       </div>
     </div>

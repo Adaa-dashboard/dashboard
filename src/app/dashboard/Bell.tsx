@@ -46,6 +46,11 @@ export type Alert = {
 };
 
 const SEEN_KEY = "adaa_bell_seen";
+/** كم يوماً يبقى تنبيهُ «جهازٌ جديد دخل بحسابك» */
+const NEW_DEV_DAYS = 3;
+type DevAlertRow = {
+  id: string; agent: string | null; first_seen: string; is_current: boolean;
+};
 
 const todayStr = () => new Date().toISOString().slice(0, 10);
 function dayDiff(a: string, b: string): number {
@@ -112,13 +117,14 @@ export function useBell(meId: string, meName: string, extra: Alert[] = []) {
     const get = (p: string) =>
       apiFetch(p).then((r) => r.json()).catch(() => ({} as Record<string, unknown>));
 
-    const [tk, ch, rv, an, ents, cy] = await Promise.all([
+    const [tk, ch, rv, an, ents, cy, dv] = await Promise.all([
       get("/api/tasks"),
       get("/api/changes"),
       get("/api/entities/review"),
       get("/api/ticker"),
       get("/api/entities/mine"),
       get("/api/cycles"),
+      get("/api/me/devices"),
     ]);
 
     /* جهاتي: ما أنا نقطةُ تواصلها الأساسية — فطلبات غيري لا
@@ -129,6 +135,23 @@ export function useBell(meId: string, meName: string, extra: Alert[] = []) {
         .map((e) => nrm(e.name || ""))
         .filter(Boolean),
     );
+
+    /* ٠) **دخولٌ جديد بحسابي من جهازٍ آخر** — أول ما يُعرض، فهو
+       أخطر ما قد يصل صاحب الحساب. يظهر ثلاثة أيامٍ من أول دخولٍ
+       من ذلك الجهاز، ثم يهدأ. وجهازي الحالي لا يُنبّهني بنفسه. */
+    for (const d of (Array.isArray(dv.devices) ? dv.devices : []) as DevAlertRow[]) {
+      if (d.is_current) continue;
+      const age = d.first_seen ? dayDiff(now, String(d.first_seen).slice(0, 10)) : 99;
+      if (age < 0 || age > NEW_DEV_DAYS) continue;
+      out.push({
+        id: "dev-" + String(d.id),
+        kind: "today",
+        group: "دخولٌ بحسابك",
+        title: `دخولٌ جديد بحسابك من ${d.agent || "جهاز غير معروف"}`,
+        sub: `أول دخولٍ منه ${String(d.first_seen).slice(0, 10)} — إن لم يكن أنت فأخرجه من «أجهزتي الداخلة» وغيّر كلمة المرور`,
+        days: 0,
+      });
+    }
 
     /* ١) مهامي وتكاليفي — المسندة إليّ وغير المنتهية */
     for (const x of (Array.isArray(tk.tasks) ? tk.tasks : []) as TaskRow[]) {

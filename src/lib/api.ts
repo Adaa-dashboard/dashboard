@@ -213,6 +213,13 @@ export async function apiFetch(path: string, init: Init = {}) {
       return ok({ ok: true });
     }
 
+    /* أجهزتي الداخلة — تُقرأ في نافذة «أجهزتي» وفي الجرس.
+       الدالة قد لا تكون منصَّبة بعد، فتُرجع قائمةً فارغة لا خطأً */
+    if (p === "/api/me/devices" && method === "GET") {
+      const { data, error } = await s.rpc("perf_my_devices");
+      return ok({ devices: error ? [] : data || [] });
+    }
+
     if (p === "/api/me/password" && method === "PATCH") {
       const { data, error } = await s.rpc("perf_change_password", {
         p_current: body.current, p_next: body.next,
