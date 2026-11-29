@@ -9,6 +9,7 @@
    ============================================================ */
 
 import { useCallback, useEffect, useMemo, useState } from "react";
+import { useRouter } from "next/navigation";
 import { sb } from "@/lib/supa";
 
 type T = (ar: string, en: string) => string;
@@ -20,6 +21,11 @@ type UseRow = {
   last_login: string | null; last_act: string | null;
   items: number; meas: number; notes: number; stickies: number;
   tasks: number; replies: number; portfolio: number; own_notes: number; total: number;
+};
+/* جهازٌ داخلٌ الآن: صفٌّ في `perf_sessions` — لكل متصفحٍ صفّ */
+type DevRow = {
+  id: string; username: string; name: string; role: string;
+  agent: string | null; first_seen: string; last_seen: string; is_current: boolean;
 };
 type UserRow = {
   name: string; username: string; active: boolean; is_lead: boolean;
@@ -61,10 +67,15 @@ const KIND_TONE: Record<string, string> = {
 };
 
 export default function Audit({ t }: { t: T }) {
+  const router = useRouter();
   const [days, setDays] = useState(30);
   const [log, setLog] = useState<LogRow[]>([]);
   const [users, setUsers] = useState<UserRow[]>([]);
   const [use, setUse] = useState<UseRow[]>([]);
+  const [devs, setDevs] = useState<DevRow[]>([]);
+  /* الدالة قد لا تكون منصَّبة بعد — تُقال الرسالة ولا يسقط شيء */
+  const [devErr, setDevErr] = useState("");
+  const [devBusy, setDevBusy] = useState("");
   const [who, setWho] = useState("");
   const [kind, setKind] = useState("");
   const [loading, setLoading] = useState(true);
@@ -73,16 +84,19 @@ export default function Audit({ t }: { t: T }) {
   const load = useCallback(async () => {
     setLoading(true);
     setErr("");
-    const [a, b, c] = await Promise.all([
+    const [a, b, c, d] = await Promise.all([
       sb().rpc("perf_audit_log", { p_days: days, p_limit: 500 }),
       sb().rpc("perf_audit_users"),
       sb().rpc("perf_usage", { p_days: days }),
+      sb().rpc("perf_devices_all"),
     ]);
     if (a.error || b.error) setErr(a.error?.message || b.error?.message || "");
     setLog((a.data || []) as LogRow[]);
     setUsers((b.data || []) as UserRow[]);
     /* الدالة قد لا تكون منصَّبة بعد — لا يسقط باقي الصفحة لأجلها */
     setUse(c.error ? [] : ((c.data || []) as UseRow[]));
+    setDevs(d.error ? [] : ((d.data || []) as DevRow[]));
+    setDevErr(d.error ? String(d.error.message || d.error) : "");
     setLoading(false);
   }, [days]);
 
@@ -108,6 +122,38 @@ export default function Audit({ t }: { t: T }) {
   }, [log]);
 
   const on = users.filter((u) => u.activated).length;
+
+  /* كم جهازاً يدخل بكل حساب — الأكثر أولاً، فما زاد عن واحدٍ
+     يتصدّر القائمة لأنه موضع السؤال */
+  const devCount = useMemo(() => {
+    const m = new Map<string, number>();
+    for (const d of devs) m.set(d.username, (m.get(d.username) || 0) + 1);
+    return m;
+  }, [devs]);
+  const devRows = useMemo(
+    () =>
+      [...devs].sort(
+        (x, y) =>
+          (devCount.get(y.username) || 0) - (devCount.get(x.username) || 0) ||
+          x.username.localeCompare(y.username, "ar") ||
+          y.last_seen.localeCompare(x.last_seen),
+      ),
+    [devs, devCount],
+  );
+  const manyUsers = [...devCount.entries()].filter(([, n]) => n > 1);
+
+  /** إخراج جهازٍ من الحساب — يُحذف صفُّ جلسته، فتسقط صلاحياته فوراً */
+  async function endDev(d: DevRow) {
+    const who = d.is_current ? "هذا الجهاز (الذي تستعملينه الآن)" : `${d.agent || "جهاز"} — ${d.name}`;
+    if (!confirm(`إخراج ${who} من الحساب؟ سيعود إلى شاشة الدخول فوراً.`)) return;
+    setDevBusy(d.id);
+    const { data, error } = await sb().rpc("perf_device_end", { p_id: d.id });
+    setDevBusy("");
+    if (error) return setDevErr(String(error.message || error));
+    if (data === false) return setDevErr("لا صلاحية لإنهاء هذه الجلسة");
+    if (d.is_current) return router.replace("/login");
+    void load();
+  }
 
   function exportCsv() {
     const head = ["الوقت", "من", "النوع", "ماذا", "أين"];
@@ -162,6 +208,74 @@ export default function Audit({ t }: { t: T }) {
             ))}
           </tbody>
         </table>
+      </div>
+
+      {/* ------------------------------------------------------------
+          الأجهزة الداخلة الآن — صفٌّ لكل متصفحٍ داخلٍ بحساب.
+          موضعها بعد «حالة الحسابات» مباشرةً: هي أول ما يُسأل عنه
+          حين يُشكّ في دخول أحدٍ بحساب غيره.
+          ------------------------------------------------------------ */}
+      <div className="card" style={{ marginBottom: 20 }}>
+        <h2 className="section-title">{t("الأجهزة الداخلة الآن", "Signed-in devices")}</h2>
+        <p className="muted" style={{ marginTop: -6 }}>
+          {devErr
+            ? t("لم تُنصَّب دالة الأجهزة بعد — شغّلي ملف perf-devices.sql.", "Not installed yet.")
+            : t(
+                `${devs.length} جهازاً داخلاً · ${devCount.size} حساباً`
+                + (manyUsers.length
+                    ? ` · ${manyUsers.length} حساباً يدخل بأكثر من جهاز`
+                    : " · كل حسابٍ بجهازٍ واحد"),
+                `${devs.length} devices · ${devCount.size} accounts`,
+              )}
+        </p>
+        {!devErr && devs.length > 0 && (
+          <table className="users-tbl au-tbl">
+            <thead>
+              <tr>
+                <th>{t("الحساب", "Account")}</th>
+                <th>{t("الجهاز", "Device")}</th>
+                <th>{t("أول دخول من هذا الجهاز", "First sign-in")}</th>
+                <th>{t("آخر نشاط", "Last activity")}</th>
+                <th>{t("إجراء", "Action")}</th>
+              </tr>
+            </thead>
+            <tbody>
+              {devRows.map((d) => {
+                const n = devCount.get(d.username) || 1;
+                return (
+                  <tr key={d.id}>
+                    <td className="u-name">
+                      {d.name}
+                      <span className="u-job" dir="ltr">{d.username}</span>
+                      {/* الحساب الذي يدخل بأكثر من جهاز يُعلَّم — وهو
+                          ما يُبحث عنه، لا كل الصفوف */}
+                      {n > 1 && (
+                        <span className="badge badge-off">{t(`${n} أجهزة`, `${n} devices`)}</span>
+                      )}
+                    </td>
+                    <td>
+                      {d.agent || t("جهاز غير معروف", "Unknown")}
+                      {d.is_current && (
+                        <span className="au-x">{t("جهازك الحالي", "this device")}</span>
+                      )}
+                    </td>
+                    <td>{when(d.first_seen)}</td>
+                    <td>{when(d.last_seen)}</td>
+                    <td>
+                      <button
+                        className="btn btn-sm"
+                        disabled={devBusy === d.id}
+                        onClick={() => void endDev(d)}
+                      >
+                        {devBusy === d.id ? t("جارٍ...", "...") : t("إخراج", "Sign out")}
+                      </button>
+                    </td>
+                  </tr>
+                );
+              })}
+            </tbody>
+          </table>
+        )}
       </div>
 
       {use.length > 0 && (

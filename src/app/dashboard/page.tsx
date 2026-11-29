@@ -2,7 +2,7 @@
 
 import { useEffect, useState } from "react";
 import { useRouter } from "next/navigation";
-import { sb, whoAmI, type Me } from "@/lib/supa";
+import { sb, touchDevice, whoAmI, type Me } from "@/lib/supa";
 import { ALL_SCOPES, DEFAULT_SCOPES } from "@/lib/scopes";
 import Dashboard from "./Dashboard";
 
@@ -29,6 +29,8 @@ export default function DashboardPage() {
             ? card.scopes
             : [];
         setMe({ ...u, scopes, jobTitle: card?.job_title || "" });
+        /* اسم الجهاز وآخر نشاط — لقائمة «الأجهزة الداخلة» */
+        void touchDevice();
       }
       setChecked(true);
     });

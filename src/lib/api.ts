@@ -1,6 +1,6 @@
 "use client";
 
-import { ensureAnon, sb, whoAmI } from "./supa";
+import { ensureAnon, sb, touchDevice, whoAmI } from "./supa";
 import { weekStartOf } from "./weeklyReport";
 
 /* ============================================================
@@ -162,6 +162,8 @@ export async function apiFetch(path: string, init: Init = {}) {
       if (data.needsActivation) {
         return ok({ error: "لم تُفعَّل كلمة مرور هذا الحساب بعد", needsActivation: true }, 409);
       }
+      /* يُسجَّل الجهاز فور الدخول — فتعرف صاحبةُ الحساب من دخل به */
+      await touchDevice();
       return ok({ ok: true, role: data.role });
     }
 
@@ -201,6 +203,12 @@ export async function apiFetch(path: string, init: Init = {}) {
     }
 
     if (p === "/api/auth/logout" && method === "POST") {
+      /* الجلسة تُحذف من القاعدة أيضاً، فلا يبقى الجهاز في القائمة */
+      try {
+        await s.rpc("perf_logout");
+      } catch {
+        /* لا شيء */
+      }
       await s.auth.signOut();
       return ok({ ok: true });
     }

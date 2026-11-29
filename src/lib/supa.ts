@@ -52,6 +52,48 @@ export async function whoAmI(): Promise<Me | null> {
   };
 }
 
+/** اسمٌ مختصرٌ للجهاز من ترويسة المتصفح — «Windows · Chrome».
+    لا يُجمع منه ما يُعرّف الشخص: نظامُه ومتصفّحه لا غير، وهو ما
+    يُفرّق جهازاً عن جهاز في قائمة «من يدخل بحسابي». */
+export function deviceName(): string {
+  if (typeof navigator === "undefined") return "";
+  const ua = navigator.userAgent || "";
+  const os =
+    /iPhone/.test(ua) ? "iPhone"
+    : /iPad/.test(ua) ? "iPad"
+    : /Android/.test(ua) ? "Android"
+    : /Macintosh|Mac OS/.test(ua) ? "Mac"
+    : /Windows/.test(ua) ? "Windows"
+    : /Linux/.test(ua) ? "Linux"
+    : "جهاز";
+  const br =
+    /Edg\//.test(ua) ? "Edge"
+    : /OPR\/|Opera/.test(ua) ? "Opera"
+    : /Chrome\//.test(ua) ? "Chrome"
+    : /Firefox\//.test(ua) ? "Firefox"
+    : /Safari\//.test(ua) ? "Safari"
+    : "متصفح";
+  return `${os} · ${br}`;
+}
+
+/** تسجيل الجهاز وآخر نشاطٍ له — تُستدعى عند كل فتحٍ للوحة وبعد
+    الدخول. تُبتلع أخطاؤها: لو لم يُنصَّب ملف `perf-devices.sql`
+    بعد لم تتعطّل اللوحة لأجل سطرٍ في سجلّ الأجهزة. */
+export async function touchDevice(): Promise<void> {
+  try {
+    await sb().rpc("perf_touch", { p_agent: deviceName() });
+  } catch {
+    /* لا شيء */
+  }
+}
+
 export async function signOut(): Promise<void> {
+  /* الصفُّ في `perf_sessions` يُحذف أولاً، وإلا بقي الجهاز ظاهراً
+     في قائمة الأجهزة الداخلة وهو خارج */
+  try {
+    await sb().rpc("perf_logout");
+  } catch {
+    /* لا شيء */
+  }
   await sb().auth.signOut();
 }
