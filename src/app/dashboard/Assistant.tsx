@@ -543,12 +543,11 @@ function sectionBrief(k: SecKey, items: Rec[]): Ans {
     const prog = (v: string) => v !== "" && v !== OK && v !== NONE;
     const QK = ["q0", "q1", "q2", "q3", "q4"];
     const issued = rows.filter((x) => QK.some((qq) => txt(d(x)[`${qq}Issue`]) === OK)).length;
-    const measuring = rows.filter(
-      (x) =>
-        txt(d(x).survey) === OK && txt(d(x).card) === OK && txt(d(x).l1) === OK &&
-        QK.some((qq) => prog(txt(d(x)[`${qq}Share`]))),
+    /* ما أنهته الأجهزة لا ما هي فيه — كمراحل صفحة البكس نفسها */
+    const planned = rows.filter(
+      (x) => txt(d(x).survey) === OK && txt(d(x).card) === OK && txt(d(x).l1) === OK,
     ).length;
-    const prep = rows.filter((x) => txt(d(x).meet) === "تم" && txt(d(x).survey) !== OK).length;
+    const prep = rows.filter((x) => txt(d(x).survey) === OK).length;
     const none = rows.filter((x) => txt(d(x).meet) === "لم يبدأ").length;
     const target = num(meta ? d(meta).target : 0);
     return {
@@ -557,12 +556,12 @@ function sectionBrief(k: SecKey, items: Rec[]): Ans {
       chips: [
         { k: "الأجهزة", v: String(rows.length) },
         { k: "صدر لها تقرير", v: String(issued), tone: "g" },
-        { k: "في القياس", v: String(measuring), tone: "a" },
+        { k: "أنهت التخطيط", v: String(planned), tone: "g" },
         { k: "لم تبدأ", v: String(none), tone: none ? "a" : "g" },
       ],
       lines: [
         target ? `المستهدف ${target} جهازاً — المحقق ${issued} (${Math.round((issued / target) * 100)}%)` : "لم يُسجَّل مستهدف في الملف بعد",
-        `في التهيئة ${prep} · في القياس ${measuring} · صدر لها تقرير ${issued}`,
+        `أنهت التهيئة ${prep} · أنهت التخطيط ${planned} · صدر لها تقرير ${issued}`,
         "المراحل متداخلة لا متتابعة، فمجموعها يتجاوز عدد الأجهزة — كما في ملف المتابعة.",
       ],
     };

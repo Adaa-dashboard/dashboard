@@ -225,6 +225,21 @@ export const CX_QS = [
   { k: "q4", label: "Q4 — 2026م" },
 ];
 
+/** **اسم القطاع كما في ملف المتابعة ← الاسم المعتمد في المنصة**.
+    الملف يكتبه «قطاع الشؤون الحكومية» و«القطاع المالي والإقتصادي»،
+    والمنصة تعرفه «الشؤون الحكومية» و«المالي والاقتصادي» — فكانت
+    خلية القطاع تظهر فارغة («—») لأن قيمتها ليست من خيارات القائمة،
+    مع أن الملف يحملها. وما لا يُعرف يبقى كما هو فلا تضيع قيمة. */
+export function cxSector(v: string): string {
+  const raw = txt(v).trim();
+  if (!raw) return "";
+  const key = (x: string) =>
+    x.replace(/[أإآ]/g, "ا").replace(/ة/g, "ه").replace(/^ال/, "")
+     .replace(/\s+/g, " ").trim();
+  const bare = key(raw.replace(/^(ال)?قطاع\s*/, ""));
+  return INST_SECTORS.find((s) => key(s) === bare) ?? raw;
+}
+
 export type CxCol = { k: string; label: string; w: number; opts?: string[]; core?: boolean };
 /** ترتيب الأعمدة هو ترتيب الملف نفسه، فالفهرس هو أداة المطابقة عند الرفع */
 export const CX_COLS: CxCol[] = [
@@ -269,24 +284,24 @@ function cxTone(c: CxCol, v: string): string {
   return "wt";
 }
 
-/* مراحل الملف — بنفس معادلات ورقة Dashboard حرفياً.
-   وهي **متداخلة لا متتابعة**: جهاز صدر له تقرير في ربع قد يكون
-   ما زال «في القياس» في ربع آخر، فيُعدّ في الاثنين — كما في ملفك.
-   لذلك لا تُجمع الأرقام على أنها تقسيم للـ١٥٤. */
+/* **مراحل البكس: ما أنهته الأجهزة لا ما هي فيه** — بطلب صاحبة
+   المنصة، وبقراءة ملف المتابعة نفسه:
+     أنهت التهيئة  = اعتُمد حصر خدماتها (وكلُّ من اعتُمد حصرُه عُقد
+                     اجتماعه التعريفي، فلا حاجة لاشتراطه)
+     أنهت التخطيط  = اعتُمدت بطاقة القياس واستبيان لفل 1 مع الحصر
+     صدر لها تقرير = اعتُمد إصدار تقريرها في أيّ ربع
+     لم تبدأ       = لم يُعقد اجتماعها التعريفي
+   وهي **تراكمية متداخلة**: من أنهت التخطيط أنهت التهيئة قبله،
+   فمجموعها ليس عدد الأجهزة. ومربّع «في القياس» أُزيل بطلبها —
+   كان يقول أين هي الآن لا ماذا أنجزت. */
 const CX_STAGES: { k: string; ar: string; en: string; c: string; test: (d: Rec) => boolean }[] = [
   {
-    k: "prep", ar: "في التهيئة", en: "Onboarding", c: "#2b7fd4",
-    test: (d) => txt(d.meet) === "تم" && txt(d.survey) !== CX_OK,
+    k: "prep", ar: "أنهت التهيئة", en: "Onboarding done", c: "#2b7fd4",
+    test: (d) => txt(d.survey) === CX_OK,
   },
   {
-    k: "planning", ar: "في التخطيط", en: "Planning", c: "#7a5cd6",
-    test: (d) => txt(d.survey) === CX_OK && (cxProg(txt(d.card)) || cxProg(txt(d.l1))),
-  },
-  {
-    k: "measuring", ar: "في القياس", en: "Measuring", c: "#e0971a",
-    test: (d) =>
-      txt(d.survey) === CX_OK && txt(d.card) === CX_OK && txt(d.l1) === CX_OK &&
-      CX_QS.some((q) => cxProg(txt(d[`${q.k}Share`]))),
+    k: "planning", ar: "أنهت التخطيط", en: "Planning done", c: "#7a5cd6",
+    test: (d) => txt(d.survey) === CX_OK && txt(d.card) === CX_OK && txt(d.l1) === CX_OK,
   },
   {
     k: "reports", ar: "صدر لها تقرير", en: "Report issued", c: "#1a9d5c",
@@ -3058,12 +3073,14 @@ function cxStats(items: Item[]) {
   const servPlan = rows.reduce((a, x) => a + numOf(x.data.servPlan), 0);
   const pct = target > 0 ? Math.round((doneAgencies / target) * 100) : null;
 
-  const secs = [...INST_SECTORS, ...Array.from(new Set(rows.map((r) => txt(r.data.sector)))).filter(
+  /* يُطبَّع الاسم عند القراءة أيضاً، فالصفوف المرفوعة قبل هذا
+     التصحيح تنضمّ إلى قطاعها بدل أن تُعدّ قطاعاً رابعاً باسمٍ آخر */
+  const secs = [...INST_SECTORS, ...Array.from(new Set(rows.map((r) => cxSector(txt(r.data.sector))))).filter(
     (x) => x && !INST_SECTORS.includes(x),
   )];
   const bySector = secs
     .map((sc) => {
-      const list = rows.filter((r) => txt(r.data.sector) === sc);
+      const list = rows.filter((r) => cxSector(txt(r.data.sector)) === sc);
       return {
         sector: sc,
         tot: list.length,
@@ -3198,7 +3215,10 @@ function CxImport({ t, onDone }: { t: T; onDone: () => void }) {
           const data: Rec = {};
           CX_COLS.forEach((c, ci) => {
             const raw = txt(r[ci + 1]).trim();
-            data[c.k] = c.k === "firstData" ? cxDate(raw) : raw;
+            data[c.k] =
+              c.k === "firstData" ? cxDate(raw)
+              : c.k === "sector" ? cxSector(raw)
+              : raw;
           });
           return { id: cxId(data.name), ord: i + 1, data };
         });
@@ -3300,7 +3320,7 @@ export function CxPage({ t, canEdit, add, gear }: SecPageProps) {
       st.rows.filter((it) => {
         const d = it.data;
         if (q && !`${txt(d.name)} ${txt(d.consultant)} ${txt(d.sector)}`.includes(q)) return false;
-        if (f && txt(d.sector) !== f) return false;
+        if (f && cxSector(txt(d.sector)) !== f) return false;
         if (stg && !CX_STAGES.find((g) => g.k === stg)?.test(d)) return false;
         return true;
       }),
@@ -3506,7 +3526,9 @@ export function CxPage({ t, canEdit, add, gear }: SecPageProps) {
                   <tr key={it.id}>
                     <td className="c num">{AR(n + 1)}</td>
                     {cols.map((c) => {
-                      const v = val(it, c.k);
+                      /* اسم القطاع يُطبَّع عند العرض كما يُطبَّع عند
+                         الرفع، فيطابق خيارات القائمة ولا تظهر «—» */
+                      const v = c.k === "sector" ? cxSector(val(it, c.k)) : val(it, c.k);
                       const tn = cxTone(c, v);
                       const cls = tn ? `cell ${tn}` : "cell";
                       if (!canEdit)
@@ -3518,7 +3540,7 @@ export function CxPage({ t, canEdit, add, gear }: SecPageProps) {
                       return (
                         <td key={c.k} className={cls} style={{ minWidth: c.w }}>
                           {c.opts ? (
-                            <select value={c.opts.includes(v) ? v : ""} onChange={(e) => void put(it, c.k, e.target.value)}>
+                            <select value={v} onChange={(e) => void put(it, c.k, e.target.value)}>
                               {[...c.opts, ...(c.opts.includes(v) ? [] : [v])].map((op) => (
                                 <option key={op} value={op}>
                                   {op || "—"}
@@ -5140,8 +5162,8 @@ export function weekSummary(section: SectionKey, items: Item[]): WeekSum {
       totalLabel: "جهاز",
       breakdown: [
         { k: "صدر لها تقرير", n: st.stage.reports || 0 },
-        { k: "في القياس", n: st.stage.measuring || 0 },
-        { k: "في التهيئة", n: st.stage.prep || 0 },
+        { k: "أنهت التخطيط", n: st.stage.planning || 0 },
+        { k: "أنهت التهيئة", n: st.stage.prep || 0 },
         { k: "لم تبدأ", n: st.stage.none || 0 },
       ],
       /* المستهدف في ملف المتابعة نفسه — لا رقم مفترض */

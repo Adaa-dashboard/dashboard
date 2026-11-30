@@ -493,7 +493,10 @@ function cxStats(items: ItemLite[], asOf: string): Stat[] {
   let prep = 0, plan = 0, repRes = 0, repNo = 0;
   for (const it of rows) {
     const d = it.data;
-    if (txt(d.meet) === "تم" && ok(d.survey)) prep++;
+    /* أنهت التهيئة = اعتُمد حصر خدماتها. وكلُّ من اعتُمد حصرُه عُقد
+       اجتماعه التعريفي في ملف المتابعة، فاشتراطُ الاجتماع كان
+       يُسقط الصفوف التي خلت خانةُ اجتماعها — بطلب صاحبة المنصة */
+    if (ok(d.survey)) prep++;
     if (ok(d.survey) && ok(d.card) && ok(d.l1)) plan++;
     const issued = CX_QK.some((q) => ok(d[`${q}Issue`]));
     if (issued) {
