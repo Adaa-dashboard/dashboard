@@ -3166,6 +3166,80 @@ const CX_ANCHORS: [number, string][] = [
 const cxNorm = (v: string) =>
   v.replace(/[▼\n\r]/g, " ").replace(/[أإآ]/g, "ا").replace(/ة/g, "ه").replace(/\s+/g, " ").trim();
 
+/* ============================================================
+   **ربط ملف البكس بالمؤشر الاستراتيجي المسقَط على القطاعات**
+   ------------------------------------------------------------
+   مؤشر «نسبة/عدد الأجهزة العامة التي يتم قياس خدماتها» له في
+   المنصة قيمةٌ لكل قطاع، وكانت تُدخل يدوياً فتتخلّف عن الملف
+   (14 مقابل 16، وقطاع البنية التحتية بلا قيمة أصلاً).
+
+   صار **فعليُّ كل قطاع = أجهزته التي صدر لها تقرير** في الملف،
+   يُكتب مع كل رفع — بطلب صاحبة المنصة. والمستهدف لا يُمسّ: هو
+   مُدخَلٌ في المنصة ولا مقابل له في الملف.
+
+   وأسماء القطاعات ثلاثة أشكال: «قطاع الشؤون الحكومية» في الملف
+   وفي جدول القطاعات، و«الشؤون الحكومية» في قائمة خلية القطاع،
+   و«القطاع المالي والإقتصادي» بهمزةٍ في الملف و«المالي
+   والاقتصادي» بلا همزة في المنصة — فالمطابقة بالاسم المجرّد.
+   ============================================================ */
+const cxSecKey = (v: string) =>
+  txt(v).replace(/[أإآ]/g, "ا").replace(/ة/g, "ه").replace(/^(ال)?قطاع\s*/, "")
+    .replace(/^ال/, "").replace(/\s+/g, " ").trim();
+
+/** يُرجع سطر حالةٍ يُعرض للمستخدم، أو "" إن لم يُحدَّث شيء */
+async function cxSyncKpi(items: { data: Rec }[]): Promise<string> {
+  try {
+    const [si, ii, pi] = await Promise.all([
+      apiFetch("/api/sectors").then((r) => r.json()),
+      apiFetch("/api/indicators").then((r) => r.json()),
+      apiFetch("/api/periods").then((r) => r.json()),
+    ]);
+    const sectors = (si.sectors || []) as { id: string; name: string }[];
+    const inds = (ii.indicators || []) as { id: string; name: string }[];
+    const periods = (pi.periods || []) as { id: string }[];
+    /* نفس قاعدة الربط في الصفحة الرئيسية: المؤشر الذي يذكر «خدمات» */
+    const ind = inds.find((x) => txt(x.name).includes("خدمات"));
+    if (!ind || !sectors.length || !periods.length) return "";
+    const pid = periods[0].id;
+
+    /* المحقَّق لكل قطاع: أجهزته التي اعتُمد إصدار تقريرها في أيّ ربع */
+    const done = new Map<string, number>();
+    for (const it of items) {
+      const k = cxSecKey(txt(it.data.sector));
+      if (!k) continue;
+      const rep = CX_QS.some((q) => txt(it.data[`${q.k}Issue`]) === CX_OK);
+      done.set(k, (done.get(k) || 0) + (rep ? 1 : 0));
+    }
+
+    /* المستهدف يبقى كما هو — تُقرأ قيمته القائمة ثم تُعاد كما جاءت */
+    const mm = await apiFetch("/api/measurements").then((r) => r.json());
+    const have = new Map<string, { target: number | null }>();
+    for (const m of (mm.measurements || []) as {
+      sectorId: string; indicatorId: string; periodId: string; target: number | null;
+    }[]) have.set(`${m.sectorId}|${m.indicatorId}|${m.periodId}`, { target: m.target });
+
+    const put = sectors
+      .filter((sc) => done.has(cxSecKey(sc.name)))
+      .map((sc) => ({
+        sectorId: sc.id,
+        indicatorId: ind.id,
+        periodId: pid,
+        target: have.get(`${sc.id}|${ind.id}|${pid}`)?.target ?? "",
+        actual: done.get(cxSecKey(sc.name)) ?? 0,
+      }));
+    if (!put.length) return "";
+    const res = await apiFetch("/api/measurements", {
+      method: "PUT",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ items: put }),
+    });
+    if (!res.ok) return "تعذّر تحديث المؤشر — لا صلاحية على كل القطاعات";
+    return `وحُدِّث مؤشر «${ind.name}»: ${put.map((x) => x.actual).reduce((a, b) => a + Number(b), 0)} جهازاً موزَّعةً على ${put.length} قطاعات`;
+  } catch {
+    return "";
+  }
+}
+
 /** معرّف ثابت من اسم الجهاز، فإعادة الرفع تُحدِّث الصف نفسه ولا تكرّره */
 function cxId(name: string): string {
   const k = cxNorm(name).replace(/\s/g, "");
@@ -3268,9 +3342,11 @@ function CxImport({ t, onDone }: { t: T; onDone: () => void }) {
           ],
         }),
       });
+      /* المؤشر المسقَط على القطاعات يتبع الملف فوراً */
+      const kpiMsg = await cxSyncKpi(items);
       setMsg(
         t(
-          `تم تحديث ${items.length} جهازاً${tgt ? ` · المستهدف ${tgt}` : ""}`,
+          `تم تحديث ${items.length} جهازاً${tgt ? ` · المستهدف ${tgt}` : ""}${kpiMsg ? ` · ${kpiMsg}` : ""}`,
           `Updated ${items.length}`,
         ),
       );
