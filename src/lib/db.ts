@@ -161,9 +161,9 @@ export interface Settings {
 }
 
 const DEFAULT_STATUS_BANDS: StatusBand[] = [
-  { label: "متعثر", color: "#ef4444", from: 0 },
-  { label: "متعثر جزئيًا", color: "#f59e0b", from: 80 },
-  { label: "وفق المسار", color: "#22c55e", from: 100 },
+  { label: "لم يحقق المستهدف", color: "#ef4444", from: 0 },
+  { label: "محقق المستهدف جزئياً", color: "#f59e0b", from: 85 },
+  { label: "محقق المستهدف كلياً", color: "#22c55e", from: 99 },
 ];
 
 interface DBShape {
@@ -766,9 +766,9 @@ export async function getSettings(): Promise<Settings> {
   if (s && typeof s.goodThreshold === "number") {
     return {
       statuses: [
-        { label: "متعثر", color: "#ef4444", from: 0 },
-        { label: "متعثر جزئيًا", color: "#f59e0b", from: s.goodThreshold },
-        { label: "وفق المسار", color: "#22c55e", from: s.excellentThreshold ?? 100 },
+        { label: "لم يحقق المستهدف", color: "#ef4444", from: 0 },
+        { label: "محقق المستهدف جزئياً", color: "#f59e0b", from: s.goodThreshold },
+        { label: "محقق المستهدف كلياً", color: "#22c55e", from: s.excellentThreshold ?? 99 },
       ],
       targetMode,
     };
