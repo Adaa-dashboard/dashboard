@@ -126,9 +126,18 @@ export function kpiPct(d: Rec): number | null {
   return (q.a / q.t) * 100;
 }
 
-/* حدود الحالات من `DEFAULT_BANDS` — لوحة «حالة المؤشرات» نفسها،
-   فلو غُيِّرت الحدود يوماً تبعتها الخطة ولم تتخلّف */
-const BANDS = [...DEFAULT_BANDS].sort((a, b) => b.from - a.from);
+/* **حدود الحالات هي المضبوطة في الإعدادات** («حالات الأداء»)، لا
+   الافتراضية المكتوبة في الكود: كانت الخطة التشغيلية تقرأ
+   `DEFAULT_BANDS` وحدها، فلو رُفع حدُّ «وفق المسار» أو خُفض في
+   الإعدادات لم تتبعه — وتبقى مؤشرات الخطة على سلّمٍ غير سلّم بقية
+   المنصة. تُضبط مرةً عند تحميل المرجعيات (`setOpBands`). */
+let BANDS = [...DEFAULT_BANDS].sort((a, b) => b.from - a.from);
+export function setOpBands(b?: { label: string; from: number }[] | null) {
+  const src = b && b.length
+    ? b.map((x) => ({ label: x.label, from: x.from, color: "" }))
+    : DEFAULT_BANDS.map((x) => ({ ...x }));
+  BANDS = src.sort((x, y) => y.from - x.from);
+}
 
 /** حالة المؤشر وحده — على سلّم البنود الثلاثة، و«لا يقاس» بلا نسبة */
 export function kpiStatus(d: Rec): string {

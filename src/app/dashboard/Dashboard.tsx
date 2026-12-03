@@ -3,6 +3,7 @@
 import { asset } from "@/lib/base";
 
 import { apiFetch } from "@/lib/api";
+import { setOpBands } from "@/lib/opxl";
 import { sb } from "@/lib/supa";
 import { subscribeUndo, undoSnapshot, undoServerSnapshot } from "@/lib/undoBus";
 
@@ -441,11 +442,15 @@ export default function Dashboard({ me }: { me: Me }) {
       apiFetch("/api/settings").then((r) => r.json()),
       apiFetch("/api/targets").then((r) => r.json()),
     ]);
+    const statuses = st.settings?.statuses?.length ? st.settings.statuses : DEFAULT_BANDS;
+    /* حالات مؤشرات الخطة التشغيلية تتبع السلّم المضبوط في الإعدادات
+       لا الافتراضي المكتوب في الكود — فلا سلّمان في منصةٍ واحدة */
+    setOpBands(statuses);
     setRefData({
       sectors: s.sectors || [],
       indicators: i.indicators || [],
       periods: p.periods || [],
-      statuses: st.settings?.statuses?.length ? st.settings.statuses : DEFAULT_BANDS,
+      statuses,
       targetMode: st.settings?.targetMode === "quarterly" ? "quarterly" : "annual",
       targets: tg.targets || {},
     });
