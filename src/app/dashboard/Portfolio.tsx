@@ -583,13 +583,20 @@ function TasksWidget({ me, t, onCount }: { me: Me; t: T; onCount?: (n: number) =
   async function create() {
     const title = newT.title.trim();
     if (!title) return;
-    await apiFetch("/api/tasks", {
+    const r = await apiFetch("/api/tasks", {
       method: "POST",
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify({
         title, assigneeId: me.id, dueDate: newT.dueDate || null, priority: newT.priority,
       }),
     });
+    /* كان الخطأ يُبتلع: المهمة بلا موعدٍ ترفضها القاعدة بصمت
+       فيبقى الحقل ممتلئاً ولا شيء يُقال */
+    if (!r.ok) {
+      const d = await r.json().catch(() => ({}));
+      setEditMsg(String(d.error || t("تعذّرت الإضافة", "Could not add")));
+      return;
+    }
     setNewT({ title: "", dueDate: "", priority: "mid" });
     setAdding(false);
     await load();

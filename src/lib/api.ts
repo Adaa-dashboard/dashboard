@@ -517,7 +517,8 @@ export async function apiFetch(path: string, init: Init = {}) {
         id: "tsk-" + newId(), title: body.title, description: body.description || "",
         assignee_id: body.assigneeId,
         priority: ["high", "mid", "low"].includes(String(body.priority)) ? String(body.priority) : "mid",
-        due_date: body.dueDate, indicator_id: body.indicatorId || null,
+        /* بلا موعدٍ محدد: `null` لا نصٌّ فارغ — العمود تاريخ */
+        due_date: body.dueDate || null, indicator_id: body.indicatorId || null,
         assigned_at: body.assignedAt || null,
         kind: body.kind === "assignment" ? "assignment" : "task",
         state: "ok", updates: [], created_by_id: me?.id || "",
@@ -536,7 +537,7 @@ export async function apiFetch(path: string, init: Init = {}) {
             description: String(x.description || ""),
             assignee_id: String(x.assigneeId || ""),
             priority: x.priority === "high" ? "high" : "mid",
-            due_date: x.dueDate,
+            due_date: x.dueDate || null,
             indicator_id: null,
             kind: x.kind === "assignment" ? "assignment" : "task",
             state:
@@ -575,7 +576,7 @@ export async function apiFetch(path: string, init: Init = {}) {
         description: String(x.description || ""),
         assignee_id: String(x.assigneeId || ""),
         priority: x.priority === "high" ? "high" : "mid",
-        due_date: x.dueDate,
+        due_date: x.dueDate || null,
         indicator_id: x.indicatorId || null,
         kind: x.kind === "assignment" ? "assignment" : "task",
         state:
@@ -629,7 +630,9 @@ export async function apiFetch(path: string, init: Init = {}) {
            والأولوية. والحارس سياسةُ القاعدة — صاحبها أو من أسندها. */
         if (typeof body.title === "string" && body.title.trim()) patch.title = body.title.trim();
         if (body.description !== undefined) patch.description = String(body.description ?? "");
-        if (body.dueDate) patch.due_date = body.dueDate;
+        /* الموعد يُحدَّد ويُرفع: تمريره فارغاً يمسحه، وعدمُ تمريره
+           يُبقيه — فالتحديثات التي لا تذكره لا تمسّه */
+        if (body.dueDate !== undefined) patch.due_date = body.dueDate || null;
         if (body.priority !== undefined) {
           const pr = String(body.priority);
           if (!["high", "mid", "low"].includes(pr)) return err("أولوية غير معروفة", 400);

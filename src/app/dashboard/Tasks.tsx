@@ -61,6 +61,9 @@ function columnOf(t: Task, withWeek = true): "done" | "hold" | "late" | "week" |
   if (t.state === "done") return "done";
   /* المعلَّق قبل حساب التأخير: موعده مضى لأنه موقوف، لا لأن أحداً تأخّر عنه */
   if (t.state === "hold") return "hold";
+  /* بلا موعدٍ محدد: لا يتأخّر ولا يُستحقّ هذا الأسبوع — يبقى في
+     العمود العام حتى يُحدَّد له موعد */
+  if (!t.dueDate) return "main";
   const d = daysBetween(t.dueDate, todayISO());
   if (d < 0) return "late";
   if (withWeek && d <= 7) return "week";
@@ -78,6 +81,7 @@ function thisMonth(t: Task): boolean {
 function leftText(t: Task): string {
   if (t.state === "done") return "اكتملت";
   if (t.state === "hold") return "معلَّقة";
+  if (!t.dueDate) return "بلا موعد محدد";
   const d = daysBetween(t.dueDate, todayISO());
   if (d < 0) return `متأخرة ${arDays(-d)}`;
   if (d === 0) return "تنتهي اليوم";
@@ -194,9 +198,13 @@ export default function Tasks({
     const g: Record<string, Task[]> = { main: [], week: [], late: [], hold: [], done: [] };
     for (const x of src) g[columnOf(x, !asg)].push(x);
     g.main.sort((a, b) => b.createdAt.localeCompare(a.createdAt));
-    g.week.sort((a, b) => a.dueDate.localeCompare(b.dueDate));
-    g.late.sort((a, b) => a.dueDate.localeCompare(b.dueDate));
-    g.hold.sort((a, b) => a.dueDate.localeCompare(b.dueDate));
+    /* ما لا موعد له يذهب لآخر العمود: الترتيب بالموعد، والفارغ
+       يسبق كل تاريخ في المقارنة النصية لو تُرك كما هو */
+    const byDue = (a: Task, b: Task) =>
+      (a.dueDate || "9999-12-31").localeCompare(b.dueDate || "9999-12-31");
+    g.week.sort(byDue);
+    g.late.sort(byDue);
+    g.hold.sort(byDue);
     g.done.sort((a, b) => (b.completedAt || "").localeCompare(a.completedAt || ""));
     return g;
   }, [scoped, onlyDone, asg]);
@@ -373,7 +381,7 @@ export default function Tasks({
                       {x.assigneeId === meId && <span className="mineflag">{t("مسندة لك", "Yours")}</span>}
                     </span>
                     <span className="tk-f">
-                      <span className="dt ltr">{x.dueDate}</span>
+                      {x.dueDate && <span className="dt ltr">{x.dueDate}</span>}
                       <span className="lf">{leftText(x)}</span>
                       <span className="stt">
                         <i style={{ background: col }} />
@@ -496,7 +504,7 @@ function TaskDetail({
                   ? t("منخفضة", "Low")
                   : t("متوسطة", "Medium")}
             </span>
-            <span className="ltr">📅 {task.dueDate}</span>
+            {task.dueDate && <span className="ltr">📅 {task.dueDate}</span>}
             <span style={{ fontWeight: 700, color: late ? "#b13636" : "var(--ink-2)" }}>{leftText(task)}</span>
           </div>
           {task.description && <div className="dind">{task.description}</div>}
@@ -646,6 +654,9 @@ function NewTask({
   const [description, setDescription] = useState("");
   const [assigneeId, setAssigneeId] = useState(people[0]?.id || "");
   const [dueDate, setDueDate] = useState(todayISO());
+  /* تكليفٌ بلا موعدٍ محدد — بطلب صاحبة المنصة: كثيرٌ من التكاليف
+     يَرِد بلا تاريخ انتهاء، وإلزامُ تاريخٍ يجعله متأخراً بلا ذنب */
+  const [noDue, setNoDue] = useState(false);
   /* تاريخ ورود التكليف — غير تاريخ إدخاله المنصة. تكليفٌ قديم
      يُدخَل اليوم ليس «جديداً»، فهذا التاريخ هو ما يحكم */
   const [assignedAt, setAssignedAt] = useState(todayISO());
@@ -661,7 +672,8 @@ function NewTask({
       method: "POST",
       headers: { "content-type": "application/json" },
       body: JSON.stringify({
-        title, description, assigneeId, dueDate, priority, indicatorId, kind,
+        title, description, assigneeId, dueDate: noDue ? null : dueDate,
+        priority, indicatorId, kind,
         assignedAt: asg ? assignedAt : "",
       }),
     }).then((x) => x.json());
@@ -708,7 +720,16 @@ function NewTask({
             </div>
             <div>
               <label>{t("تاريخ النهاية", "Due date")}</label>
-              <input type="date" value={dueDate} onChange={(e) => setDueDate(e.target.value)} />
+              <input
+                type="date"
+                value={noDue ? "" : dueDate}
+                disabled={noDue}
+                onChange={(e) => setDueDate(e.target.value)}
+              />
+              <label className="tk-nodue">
+                <input type="checkbox" checked={noDue} onChange={(e) => setNoDue(e.target.checked)} />
+                {t("بلا تاريخ نهاية محدد", "No due date")}
+              </label>
             </div>
           </div>
 

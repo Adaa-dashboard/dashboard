@@ -15530,3 +15530,22 @@ select.qsel:hover { border-color: color-mix(in srgb, var(--g-700) 35%, var(--lin
   background: #fbe6e6;
   color: #a33;
 }
+
+/* «بلا تاريخ نهاية محدد» تحت حقل الموعد في نموذج التكليف — سطرٌ
+   صغير لا حقلٌ كامل، فلا يزاحم الحقول فوقه */
+.tk-nodue {
+  display: flex !important;
+  /* عمود التاريخ يرث اتجاهاً لاتينياً، فتنزاح المربّع عن نصّه */
+  direction: rtl;
+  align-items: center;
+  gap: 6px;
+  margin-top: 6px !important;
+  font-size: 11.5px;
+  font-weight: 500;
+  color: var(--muted);
+  cursor: pointer;
+}
+.tk-nodue input {
+  width: auto !important;
+  margin: 0;
+}
