@@ -14918,8 +14918,6 @@ select.qsel:hover { border-color: color-mix(in srgb, var(--g-700) 35%, var(--lin
   align-items: stretch;
 }
 .nq-bars-box { display: flex; flex-direction: column; justify-content: center; }
-/* صندوقان متتاليان: مسار العناصر المتعثرة ثم مسار تقارير الأجهزة */
-.nq-top + .nq-top { margin-top: 14px; }
 @media (max-width: 900px) { .nq-top { grid-template-columns: 1fr; } }
 .nq-ring-box,
 .nq-bars-box {
