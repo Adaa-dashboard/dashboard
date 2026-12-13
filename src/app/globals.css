@@ -14918,6 +14918,8 @@ select.qsel:hover { border-color: color-mix(in srgb, var(--g-700) 35%, var(--lin
   align-items: stretch;
 }
 .nq-bars-box { display: flex; flex-direction: column; justify-content: center; }
+/* صندوقان متتاليان: مسار العناصر المتعثرة ثم مسار تقارير الأجهزة */
+.nq-top + .nq-top { margin-top: 14px; }
 @media (max-width: 900px) { .nq-top { grid-template-columns: 1fr; } }
 .nq-ring-box,
 .nq-bars-box {
@@ -15613,7 +15615,11 @@ select.qsel:hover { border-color: color-mix(in srgb, var(--g-700) 35%, var(--lin
 .nq-ents { display: grid; grid-template-columns: repeat(3, 1fr); gap: 12px; align-items: start; }
 @media (max-width: 1200px) { .nq-ents { grid-template-columns: repeat(2, 1fr); } }
 @media (max-width: 760px) { .nq-ents { grid-template-columns: 1fr; } }
-.nq-ents .sx-tbl { font-size: 11.5px; }
+/* **`min-width: 760px` في `.sx-tbl` لا يصلح هنا**: ثلاثة جداول
+   جنباً إلى جنب تطلب 2280px فتُخرج الصفحة عن عرضها وتظهر بتمرير
+   أفقي. الأعمدة الثلاثة تتقاسم العرض المتاح، والضيق ينزل إلى
+   عمودين ثم عمود بالاستعلامات أدناه */
+.nq-ents .sx-tbl { font-size: 11.5px; min-width: 0; }
 .nq-ents .sx-tbl th { font-size: 10.5px; white-space: nowrap; }
 .nq-ents .sx-tbl td { padding: 5px 8px; }
 .nq-ents .sx-tbl td:first-child { line-height: 1.5; }

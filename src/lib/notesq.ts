@@ -111,12 +111,21 @@ export const nqIsEnt = (r: NQRow) => txt(r.data.row) === "ent";
 export const nqIsCrit = (r: NQRow) => txt(r.data.row) === "crit";
 /** صفُّ توزيع العناصر المتعثرة (`row: "br"`) — مؤشرات ومبادرات */
 export const nqIsBr = (r: NQRow) => txt(r.data.row) === "br";
-/** صفُّ نصٍّ: تحدٍّ أو خطوةٌ قادمة (`row: "txt"`) */
+/** صفُّ نصٍّ: تحدٍّ أو درسٌ أو خطوةٌ قادمة (`row: "txt"`) */
 export const nqIsTxt = (r: NQRow) => txt(r.data.row) === "txt";
+/**
+ * صفُّ **مسار تقارير الأجهزة** (`row: "rep"`) — مقياسٌ ثانٍ مستقل.
+ * ------------------------------------------------------------
+ * العرض الربعي شِقّان: التزام **العناصر المتعثرة** بمعايير ملاحظات
+ * الأداء (هو ما تحسبه بقية هذا الملف)، والتزام **الأداء العام في
+ * تقارير الأجهزة** بمعاييره الأربعة. الثاني نسبةٌ منشورةٌ وحدها
+ * بمعاييرها، فلا عناصر تُجمع فيه، ولذلك **لا يدخل أي مجموع**.
+ */
+export const nqIsRep = (r: NQRow) => txt(r.data.row) === "rep";
 /** صفٌّ لا يدخل الحساب: ملاحظةٌ أو جهةٌ بالمقياس المنشور أو صفُّ
-    معاييرَ أو توزيعٍ أو نصّ */
+    معاييرَ أو توزيعٍ أو نصٍّ أو مسارِ التقارير */
 const nqSkip = (r: NQRow) =>
-  nqIsObs(r) || nqIsEnt(r) || nqIsCrit(r) || nqIsBr(r) || nqIsTxt(r);
+  nqIsObs(r) || nqIsEnt(r) || nqIsCrit(r) || nqIsBr(r) || nqIsTxt(r) || nqIsRep(r);
 /** صفُّ عنصر: فيه علامةُ معيارٍ واحدٍ على الأقل */
 export const nqIsItem = (r: NQRow) =>
   !nqSkip(r) && NQ_CKEYS.some((k) => nqCheck(r.data[k]) >= 0 && txt(r.data[k]) !== "");
@@ -224,6 +233,34 @@ export function nqBreak(rows: NQRow[]): NQBreak[] {
   }
   /* المؤشرات أولاً ثم المبادرات — ترتيب العرض المعتمد */
   return [...m.values()].sort((a, b) => (a.grp === "kpi" ? -1 : b.grp === "kpi" ? 1 : 0));
+}
+
+/* ---------------- مسار تقارير الأجهزة ---------------- */
+export type NQRep = {
+  pct: number;
+  delta: number | null;
+  title: string;
+  items: { label: string; pct: number }[];
+};
+/**
+ * نسبة التقارير الممتثلة لمعايير جودة الملاحظات ومعاييرها الأربعة.
+ * تُقرأ من صفٍّ واحد `row: "rep"` فيه `pct` و`delta` و`items`.
+ * `null` إن لم يُرفع الصفّ — فلا يظهر الصندوق أصلاً.
+ */
+export function nqReport(rows: NQRow[]): NQRep | null {
+  const r = rows.find(nqIsRep);
+  if (!r) return null;
+  const raw = Array.isArray(r.data.items) ? (r.data.items as Rec[]) : [];
+  /* الفرق قد يكون سالباً، و`nqNum` ترفض السالب — فيُقرأ مباشرةً */
+  const d = Number(txt(r.data.delta).replace(/[٪%\s]/g, ""));
+  return {
+    pct: Math.round(nqNum(r.data.pct)),
+    delta: txt(r.data.delta) !== "" && Number.isFinite(d) ? d : null,
+    title: txt(r.data.title).trim(),
+    items: raw
+      .map((x) => ({ label: txt(x.label).trim(), pct: Math.round(nqNum(x.pct)) }))
+      .filter((x) => !!x.label),
+  };
 }
 
 /* ---------------- الدروس المستفادة والخطوات القادمة ---------------- */

@@ -6,7 +6,7 @@ import { apiFetch } from "@/lib/api";
 import { CycleBar, CYCLE_CFG } from "./Cycle";
 import {
   nqTally, nqCriteria, nqGroup, nqQuarters, nqQOrder, nqObs,
-  nqBreak,
+  nqBreak, nqReport,
   nqTexts, nqOfQuarter,
   nqKeyOf, nqNrm, nqCheck, nqBand, nqEntities, NQ_BANDS, NQ_CKEYS, type NQStat,
 } from "@/lib/notesq";
@@ -4159,7 +4159,13 @@ function NotesQPage({ t, canEdit, add, gear }: SecPageProps) {
   /* توزيع ما قُيِّم (مؤشرات ومبادرات) ودروسُ الربع — تُعرض إن وُجدت */
   const brk = useMemo(() => nqBreak(qRows), [qRows]);
   const chall = useMemo(() => nqTexts(qRows, "challenge"), [qRows]);
+  /* بعض الأرباع تسمّيها «الدروس المستفادة» لا «أبرز التحديات» —
+     فالعنوان يتبع ما رُفع، والقائمة واحدة */
+  const lesson = useMemo(() => nqTexts(qRows, "lesson"), [qRows]);
+  const left = lesson.length ? lesson : chall;
   const next = useMemo(() => nqTexts(qRows, "next"), [qRows]);
+  /* مسار تقارير الأجهزة — صندوقٌ مستقل لا يظهر إلا إن رُفع صفّه */
+  const rep = useMemo(() => nqReport(qRows), [qRows]);
   const bySec = useMemo(() => nqGroup(qRows, "sector"), [qRows]);
   const byEnt = useMemo(() => nqEntities(qRows), [qRows]);
   const curIdx = qs.findIndex((x) => nqNrm(x.q) === nqNrm(cur));
@@ -4194,6 +4200,9 @@ function NotesQPage({ t, canEdit, add, gear }: SecPageProps) {
   );
   /* الجهات ثلاثة أعمدة متجاورة — تُقرأ عموداً عموداً من الأعلى
      نسبةً، كما في العرض. والمعروض هو المفلتر لا الكل */
+  /* عمود «عدد العناصر» يختفي إن لم يُنشر لأيّ جهةٍ عدد — عروض بعض
+     الأرباع تكتفي بالأداء العام، فعمودُ أصفارٍ يُربك لا يُفيد */
+  const entHasN = useMemo(() => entRows.some((x) => x.stat.n > 0), [entRows]);
   const entCols = useMemo(() => {
     const per = Math.ceil(entRows.length / 3) || 1;
     return [0, 1, 2].map((i) => entRows.slice(i * per, (i + 1) * per)).filter((c) => c.length);
@@ -4312,6 +4321,61 @@ function NotesQPage({ t, canEdit, add, gear }: SecPageProps) {
             </div>
           </div>
 
+          {/* **مسار تقارير الأجهزة** — الشقّ الثاني من العرض الربعي:
+              نسبة التقارير الممتثلة لمعايير جودة الملاحظات ومعاييرها
+              الأربعة. مقياسٌ مستقل لا يدخل نسبة العناصر المتعثرة */}
+          {rep && (
+            <div className="nq-top">
+              <div className="nq-ring-box">
+                <div
+                  className="nq-ring"
+                  style={{
+                    background: `conic-gradient(${NQ_TONE[nqBand(rep.pct).tone]} 0 ${rep.pct}%, var(--line2) ${rep.pct}% 100%)`,
+                  }}
+                >
+                  <i>{AR(rep.pct)}%</i>
+                </div>
+                <div className="nq-k">
+                  {t("نسبة التقارير الممتثلة لمعايير جودة الملاحظات",
+                     "Reports complying with the notes-quality criteria")}
+                </div>
+                <NqDelta d={rep.delta} />
+              </div>
+
+              <div className="nq-bars-box">
+                <h4>
+                  {rep.title ||
+                    t("حالة الالتزام بكتابة الأداء العام في تقارير الأجهزة وفقاً للمعايير",
+                      "Compliance by criterion")}
+                </h4>
+                <div className="nq-rows">
+                  {rep.items.map((c) => (
+                    <div className="r" key={c.label}>
+                      <span className="n">{c.label}</span>
+                      <span className="t">
+                        <i
+                          style={{
+                            width: `${Math.max(c.pct, 1)}%`,
+                            background: NQ_TONE[nqBand(c.pct).tone],
+                          }}
+                        />
+                      </span>
+                      <b>{AR(c.pct)}%</b>
+                    </div>
+                  ))}
+                </div>
+                <div className="nq-lg">
+                  {NQ_BANDS.map((b) => (
+                    <span key={b.label}>
+                      <i style={{ background: NQ_TONE[b.tone] }} />
+                      {b.label} {AR(b.min)}–{b.min === 90 ? "100" : b.min === 70 ? "89" : "69"}%
+                    </span>
+                  ))}
+                </div>
+              </div>
+            </div>
+          )}
+
           {/* **ما قُيِّم من عناصر متعثرة**: إجماليٌّ ثم عمودان —
               المؤشرات والمبادرات وأجزاء كلٍّ منهما بألوان حالتها.
               لا تظهر إن لم تُرفع صفوف التوزيع */}
@@ -4418,7 +4482,7 @@ function NotesQPage({ t, canEdit, add, gear }: SecPageProps) {
                       <tr>
                         <th>{t("اسم الجهة", "Entity")}</th>
                         <th className="c">{t("الأداء العام", "Score")}</th>
-                        <th className="c">{t("عدد العناصر", "Items")}</th>
+                        {entHasN && <th className="c">{t("عدد العناصر", "Items")}</th>}
                       </tr>
                     </thead>
                     <tbody>
@@ -4426,7 +4490,7 @@ function NotesQPage({ t, canEdit, add, gear }: SecPageProps) {
                         <tr key={x.name}>
                           <td>{x.name}</td>
                           <td className="c"><NqPct pct={x.stat.pct} /></td>
-                          <td className="c">{AR(x.stat.n)}</td>
+                          {entHasN && <td className="c">{AR(x.stat.n)}</td>}
                         </tr>
                       ))}
                     </tbody>
@@ -4468,13 +4532,17 @@ function NotesQPage({ t, canEdit, add, gear }: SecPageProps) {
         </>
       )}
 
-      {(chall.length > 0 || next.length > 0) && (
+      {(left.length > 0 || next.length > 0) && (
         <div className="nq-two">
-          {chall.length > 0 && (
+          {left.length > 0 && (
             <div className="nq-ls">
-              <h4 className="nq-h">{t("أبرز التحديات", "Key challenges")}</h4>
+              <h4 className="nq-h">
+                {lesson.length
+                  ? t("الدروس المستفادة", "Lessons learned")
+                  : t("أبرز التحديات", "Key challenges")}
+              </h4>
               <ul>
-                {chall.map((x, i) => (
+                {left.map((x, i) => (
                   <li key={i}>{x}</li>
                 ))}
               </ul>
