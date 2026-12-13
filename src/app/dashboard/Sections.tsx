@@ -4072,6 +4072,41 @@ function prevName(q: string): string {
 }
 
 /** خانة نسبة ملوَّنة بنطاقها */
+/** قسمةُ قائمةٍ على ثلاثة أعمدة متجاورة — تُقرأ عموداً عموداً */
+function chunk3<T>(list: T[]): T[][] {
+  const per = Math.ceil(list.length / 3) || 1;
+  return [0, 1, 2].map((i) => list.slice(i * per, (i + 1) * per)).filter((c) => c.length);
+}
+
+type NqEnt = { name: string; stat: NQStat };
+/** أعمدة الجهات: اسم الجهة · الأداء العام · عدد العناصر (إن نُشر) */
+function NqEntCols({ cols, withN, t }: { cols: NqEnt[][]; withN: boolean; t: T }) {
+  return (
+    <div className="nq-ents">
+      {cols.map((col, ci) => (
+        <table className="sx-tbl nq-tbl" key={ci}>
+          <thead>
+            <tr>
+              <th>{t("اسم الجهة", "Entity")}</th>
+              <th className="c">{t("الأداء العام", "Score")}</th>
+              {withN && <th className="c">{t("عدد العناصر", "Items")}</th>}
+            </tr>
+          </thead>
+          <tbody>
+            {col.map((x) => (
+              <tr key={x.name}>
+                <td>{x.name}</td>
+                <td className="c"><NqPct pct={x.stat.pct} /></td>
+                {withN && <td className="c">{AR(x.stat.n)}</td>}
+              </tr>
+            ))}
+          </tbody>
+        </table>
+      ))}
+    </div>
+  );
+}
+
 function NqPct({ pct }: { pct: number }) {
   const b = nqBand(pct);
   return <span className={`nq-pc ${b.tone}`}>{AR(pct)}%</span>;
@@ -4194,19 +4229,71 @@ function NotesQPage({ t, canEdit, add, gear }: SecPageProps) {
     return out.filter((x) => (!f || x.name === f) && (!q || x.name.includes(q)));
   }, [bySec, bySecPrev, f, q]);
 
+  /* **قطاع كل جهة من سجلّ الجهات لا من صفوف الربع**: العرض الربعي
+     لا ينشر قطاع الجهة، والمنصة تعرفه. والمطابقة بالاسم وبأسمائه
+     البديلة بعد التطبيع، فاختلاف «أ/ا» أو «ة/ه» لا يفصل الجهة عن
+     قطاعها */
+  const [entSec, setEntSec] = useState<Record<string, string>>({});
+  useEffect(() => {
+    let dead = false;
+    void (async () => {
+      const j = await apiFetch("/api/entities").then((r) => r.json()).catch(() => ({}));
+      if (dead) return;
+      const m: Record<string, string> = {};
+      for (const e of (j.entities || []) as Rec[]) {
+        const sec = cxSector(txt(e.sector));
+        if (!sec) continue;
+        const names = [txt(e.name), ...(Array.isArray(e.aliases) ? (e.aliases as string[]) : [])];
+        for (const n of names) if (n.trim()) m[nqNrm(n)] = sec;
+      }
+      setEntSec(m);
+    })();
+    return () => { dead = true; };
+  }, []);
+
   const entRows = useMemo(
     () => byEnt.filter((x) => !q || x.name.includes(q)),
     [byEnt, q],
   );
+  /* الجهات مجموعةً بقطاعاتها — «كل قطاع وتحته جهاته» بطلب صاحبة
+     المنصة. وفلتر القطاع في الشريط يضيّقها على قطاعٍ واحد.
+     الجهة التي لا قطاع لها في السجلّ تنزل في مجموعة أخيرة ولا
+     تختفي. و`null` إن لم يُعرف قطاع أيّ جهة ⇒ يعود العرض المسطّح */
+  const entBySec = useMemo(() => {
+    if (!Object.keys(entSec).length) return null;
+    type G = { name: string; list: typeof entRows };
+    const m = new Map<string, G>();
+    for (const x of entRows) {
+      const sec = entSec[nqNrm(x.name)] || "";
+      const k = sec || "\u200e";
+      const g = m.get(k) || { name: sec, list: [] };
+      g.list.push(x);
+      m.set(k, g);
+    }
+    if (!m.size || (m.size === 1 && m.has("\u200e"))) return null;
+    const order = (n: string) => {
+      const i = INST_SECTORS.indexOf(n);
+      return i < 0 ? INST_SECTORS.length + (n ? 0 : 1) : i;
+    };
+    return [...m.values()]
+      .filter((g) => !f || g.name === f)
+      .sort((a, b) => order(a.name) - order(b.name))
+      .map((g) => {
+        const hi = g.list.filter((x) => x.stat.pct >= NQ_BANDS[0].min).length;
+        return {
+          ...g,
+          hi,
+          pct: g.list.length ? Math.round((hi / g.list.length) * 100) : 0,
+          cols: chunk3(g.list),
+        };
+      });
+  }, [entRows, entSec, f]);
   /* الجهات ثلاثة أعمدة متجاورة — تُقرأ عموداً عموداً من الأعلى
      نسبةً، كما في العرض. والمعروض هو المفلتر لا الكل */
   /* عمود «عدد العناصر» يختفي إن لم يُنشر لأيّ جهةٍ عدد — عروض بعض
      الأرباع تكتفي بالأداء العام، فعمودُ أصفارٍ يُربك لا يُفيد */
   const entHasN = useMemo(() => entRows.some((x) => x.stat.n > 0), [entRows]);
-  const entCols = useMemo(() => {
-    const per = Math.ceil(entRows.length / 3) || 1;
-    return [0, 1, 2].map((i) => entRows.slice(i * per, (i + 1) * per)).filter((c) => c.length);
-  }, [entRows]);
+  const entCols = useMemo(() => chunk3(entRows), [entRows]);
   /* سطر العرض: كم جهةً بلغت المستوى العالي (90% فأكثر) — من كل
      الجهات لا من المفلترة، فهو رقم الربع لا رقم البحث */
   const entHi = useMemo(() => {
@@ -4475,28 +4562,25 @@ function NotesQPage({ t, canEdit, add, gear }: SecPageProps) {
                   </span>
                 </div>
               )}
-              <div className="nq-ents">
-                {entCols.map((col, ci) => (
-                  <table className="sx-tbl nq-tbl" key={ci}>
-                    <thead>
-                      <tr>
-                        <th>{t("اسم الجهة", "Entity")}</th>
-                        <th className="c">{t("الأداء العام", "Score")}</th>
-                        {entHasN && <th className="c">{t("عدد العناصر", "Items")}</th>}
-                      </tr>
-                    </thead>
-                    <tbody>
-                      {col.map((x) => (
-                        <tr key={x.name}>
-                          <td>{x.name}</td>
-                          <td className="c"><NqPct pct={x.stat.pct} /></td>
-                          {entHasN && <td className="c">{AR(x.stat.n)}</td>}
-                        </tr>
-                      ))}
-                    </tbody>
-                  </table>
-                ))}
-              </div>
+              {entBySec ? (
+                /* **كل قطاع وتحته جهاته** — بطلب صاحبة المنصة: القائمة
+                   الواحدة الطويلة لم تكن تُقرأ، وفلتر القطاع في الشريط
+                   يضيّقها على قطاعٍ واحد */
+                entBySec.map((g) => (
+                  <div className="nq-secg" key={g.name || "none"}>
+                    <div className="sh">
+                      <b>{g.name || t("بلا قطاع محدد", "No sector")}</b>
+                      <em>{t(`${AR(g.list.length)} جهة`, `${g.list.length} entities`)}</em>
+                      <span className="hi">
+                        {t(`${AR(g.hi)} بمستوى عالٍ`, `${g.hi} high`)} · {AR(g.pct)}%
+                      </span>
+                    </div>
+                    <NqEntCols cols={g.cols} withN={entHasN} t={t} />
+                  </div>
+                ))
+              ) : (
+                <NqEntCols cols={entCols} withN={entHasN} t={t} />
+              )}
             </>
           )}
 

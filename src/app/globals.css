@@ -15624,6 +15624,20 @@ select.qsel:hover { border-color: color-mix(in srgb, var(--g-700) 35%, var(--lin
 .nq-ents .sx-tbl td { padding: 5px 8px; }
 .nq-ents .sx-tbl td:first-child { line-height: 1.5; }
 
+/* مجموعة قطاع: عنوانه ثم جهاته في ثلاثة أعمدة */
+.nq-secg { margin-bottom: 14px; }
+.nq-secg .sh {
+  display: flex; flex-wrap: wrap; align-items: baseline; gap: 8px;
+  padding: 0 2px 6px; margin-bottom: 6px;
+  border-bottom: 2px solid var(--g-800);
+}
+.nq-secg .sh b {
+  font-family: "Noto Kufi Arabic", sans-serif; font-size: 13px;
+  font-weight: 800; color: var(--g-900);
+}
+.nq-secg .sh em { font-style: normal; font-size: 11px; color: var(--muted); }
+.nq-secg .sh .hi { margin: 0 auto 0 0; font-size: 11px; color: var(--ink-2); }
+
 /* سطر «نسبة الأجهزة التي حققت مستوى عالياً» فوق الأعمدة */
 .nq-ehd {
   display: flex; flex-wrap: wrap; align-items: center; gap: 10px;
