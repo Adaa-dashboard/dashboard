@@ -15606,3 +15606,28 @@ select.qsel:hover { border-color: color-mix(in srgb, var(--g-700) 35%, var(--lin
   width: 7px; height: 7px; border-radius: 50%; background: var(--g-600);
 }
 .nq-ls.nx li::before { background: var(--gold); }
+
+/* ---------- جدول الجهات في «ملاحظات الأداء»: أعمدةٌ متجاورة ----------
+   الجهات تزيد على المئة، فعمودٌ واحد يجعل الصفحة شريطاً لا يُقرأ —
+   كما في العرض الربعي: ثلاثة أعمدة تُقرأ عموداً عموداً. */
+.nq-ents { display: grid; grid-template-columns: repeat(3, 1fr); gap: 12px; align-items: start; }
+@media (max-width: 1200px) { .nq-ents { grid-template-columns: repeat(2, 1fr); } }
+@media (max-width: 760px) { .nq-ents { grid-template-columns: 1fr; } }
+.nq-ents .sx-tbl { font-size: 11.5px; }
+.nq-ents .sx-tbl th { font-size: 10.5px; white-space: nowrap; }
+.nq-ents .sx-tbl td { padding: 5px 8px; }
+.nq-ents .sx-tbl td:first-child { line-height: 1.5; }
+
+/* سطر «نسبة الأجهزة التي حققت مستوى عالياً» فوق الأعمدة */
+.nq-ehd {
+  display: flex; flex-wrap: wrap; align-items: center; gap: 10px;
+  border: 1px solid var(--border); border-radius: 13px; background: var(--panel);
+  padding: 9px 13px; margin-bottom: 10px;
+}
+.nq-ehd .k { font-size: 11.5px; color: var(--ink-2); }
+.nq-ehd b {
+  font-family: "Noto Kufi Arabic", sans-serif; font-size: 19px; font-weight: 800;
+  color: var(--g-900); line-height: 1;
+}
+.nq-ehd em { font-style: normal; font-size: 11px; color: var(--muted); }
+.nq-ehd .nq-lg { margin: 0 auto 0 0; }

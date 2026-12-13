@@ -4192,6 +4192,18 @@ function NotesQPage({ t, canEdit, add, gear }: SecPageProps) {
     () => byEnt.filter((x) => !q || x.name.includes(q)),
     [byEnt, q],
   );
+  /* الجهات ثلاثة أعمدة متجاورة — تُقرأ عموداً عموداً من الأعلى
+     نسبةً، كما في العرض. والمعروض هو المفلتر لا الكل */
+  const entCols = useMemo(() => {
+    const per = Math.ceil(entRows.length / 3) || 1;
+    return [0, 1, 2].map((i) => entRows.slice(i * per, (i + 1) * per)).filter((c) => c.length);
+  }, [entRows]);
+  /* سطر العرض: كم جهةً بلغت المستوى العالي (90% فأكثر) — من كل
+     الجهات لا من المفلترة، فهو رقم الربع لا رقم البحث */
+  const entHi = useMemo(() => {
+    const hi = byEnt.filter((x) => x.stat.pct >= NQ_BANDS[0].min).length;
+    return { hi, all: byEnt.length, pct: byEnt.length ? Math.round((hi / byEnt.length) * 100) : 0 };
+  }, [byEnt]);
 
   function exportXl() {
     const head = ["الربع", ...NQ_COLS.map((c) => c.label)];
@@ -4373,26 +4385,55 @@ function NotesQPage({ t, canEdit, add, gear }: SecPageProps) {
                   في الدائرة أعلى الصفحة */}
             </div>
           ) : (
-            <div className="tbl-wrap">
-              <table className="sx-tbl nq-tbl">
-                <thead>
-                  <tr>
-                    <th>{t("اسم الجهة", "Entity")}</th>
-                    <th className="c">{t("نسبة الالتزام", "Compliance")}</th>
-                    <th className="c">{t("عدد العناصر المتعثرة", "Elements")}</th>
-                  </tr>
-                </thead>
-                <tbody>
-                  {entRows.map((x) => (
-                    <tr key={x.name}>
-                      <td>{x.name}</td>
-                      <td className="c"><NqPct pct={x.stat.pct} /></td>
-                      <td className="c">{AR(x.stat.n)}</td>
-                    </tr>
-                  ))}
-                </tbody>
-              </table>
-            </div>
+            /* **جدول الجهات كما في العرض الربعي**: أعمدةٌ متجاورة
+               لا قائمةٌ طويلة — الجهات تزيد على المئة، فعمودٌ واحد
+               يجعل الصفحة شريطاً لا يُقرأ. ويعلوه سطرُ العرض نفسه:
+               كم جهةً بلغت مستوى الالتزام العالي. */
+            <>
+              {entRows.length > 0 && (
+                <div className="nq-ehd">
+                  <span className="k">
+                    {t("نسبة الأجهزة التي حققت مستوى عالياً في الالتزام",
+                       "Entities at a high compliance level")}
+                  </span>
+                  <b>{AR(entHi.pct)}%</b>
+                  <em>
+                    {t(`${AR(entHi.hi)} من ${AR(entHi.all)} جهة`,
+                       `${entHi.hi} of ${entHi.all}`)}
+                  </em>
+                  <span className="nq-lg">
+                    {NQ_BANDS.map((b) => (
+                      <span key={b.label}>
+                        <i style={{ background: NQ_TONE[b.tone] }} />
+                        {b.label} {AR(b.min)}–{b.min === 90 ? "100" : b.min === 70 ? "89" : "69"}%
+                      </span>
+                    ))}
+                  </span>
+                </div>
+              )}
+              <div className="nq-ents">
+                {entCols.map((col, ci) => (
+                  <table className="sx-tbl nq-tbl" key={ci}>
+                    <thead>
+                      <tr>
+                        <th>{t("اسم الجهة", "Entity")}</th>
+                        <th className="c">{t("الأداء العام", "Score")}</th>
+                        <th className="c">{t("عدد العناصر", "Items")}</th>
+                      </tr>
+                    </thead>
+                    <tbody>
+                      {col.map((x) => (
+                        <tr key={x.name}>
+                          <td>{x.name}</td>
+                          <td className="c"><NqPct pct={x.stat.pct} /></td>
+                          <td className="c">{AR(x.stat.n)}</td>
+                        </tr>
+                      ))}
+                    </tbody>
+                  </table>
+                ))}
+              </div>
+            </>
           )}
 
           {obs.some((o) => o.list.length) && (
