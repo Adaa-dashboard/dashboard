@@ -6,7 +6,7 @@ import { apiFetch } from "@/lib/api";
 import { CycleBar, CYCLE_CFG } from "./Cycle";
 import {
   nqTally, nqCriteria, nqGroup, nqQuarters, nqQOrder, nqObs,
-  nqBreak,
+  nqBreak, nqQShort,
   nqOfQuarter,
   nqKeyOf, nqNrm, nqCheck, nqBand, nqEntities, NQ_BANDS, NQ_CKEYS, type NQStat,
 } from "@/lib/notesq";
@@ -4060,18 +4060,10 @@ const NQ_TONE: Record<string, string> = {
   no: "var(--danger)",
 };
 
-/** اسم الربع الذي قبله — ليُسمّى العمود الفارغ باسمه لا بـ«السابق» */
-const NQ_QN = ["الربع الأول", "الربع الثاني", "الربع الثالث", "الربع الرابع"];
-function prevName(q: string): string {
-  const o = nqQOrder(q);
-  const n = o % 10;
-  const y = Math.floor(o / 10);
-  if (n >= 2) return `${NQ_QN[n - 2]}${y ? ` ${AR(y)}` : ""}`;
-  if (n === 1 && y) return `${NQ_QN[3]} ${AR(y - 1)}`;
-  return "";
-}
-
 /** خانة نسبة ملوَّنة بنطاقها */
+/** قيمةُ شريحة «الكل»: الأرباع مجتمعةً. ليست اسم ربعٍ فلا تلتبس به */
+const NQ_ALL = "\u0000all";
+
 /** قسمةُ قائمةٍ على ثلاثة أعمدة متجاورة — تُقرأ عموداً عموداً */
 function chunk3<T>(list: T[]): T[][] {
   const per = Math.ceil(list.length / 3) || 1;
@@ -4185,8 +4177,14 @@ function NotesQPage({ t, canEdit, add, gear }: SecPageProps) {
 
   const qs = useMemo(() => nqQuarters(items), [items]);
   /* الافتراضي آخر ربعٍ مرفوع — هو ما يُسأل عنه */
-  const cur = pick || qs[qs.length - 1]?.q || "";
-  const qRows = useMemo(() => (cur ? nqOfQuarter(items, cur) : []), [items, cur]);
+  /* **«الكل» = كل الأرباع معاً**: نسبة السنة مرجَّحةً بعدد
+     العناصر، وبقية الأرقام مجموعةً أو متوسطةً على الأرباع */
+  const isAll = pick === NQ_ALL;
+  const cur = isAll ? "" : pick || qs[qs.length - 1]?.q || "";
+  const qRows = useMemo(
+    () => (isAll ? items : cur ? nqOfQuarter(items, cur) : []),
+    [items, cur, isAll],
+  );
 
   const all = useMemo(() => nqTally(qRows), [qRows]);
   const crit = useMemo(() => nqCriteria(qRows), [qRows]);
@@ -4197,32 +4195,63 @@ function NotesQPage({ t, canEdit, add, gear }: SecPageProps) {
      كل الأرباع بطلب صاحبة المنصة. وصفوفها (`row: "txt"`) تبقى
      مخزَّنةً ولا تدخل أي مجموع، فإعادتها تغييرٌ في العرض وحده */
   const bySec = useMemo(() => nqGroup(qRows, "sector"), [qRows]);
-  const byEnt = useMemo(() => nqEntities(qRows), [qRows]);
+  const byEnt = useMemo(() => {
+    const list = nqEntities(qRows);
+    if (!isAll) return list;
+    /* **في «الكل» الجهة سطرٌ واحد**: متوسط نِسَبها في الأرباع التي
+       وردت فيها، لا ثلاثة أسطر باسمها. والعدد مجموع عناصرها */
+    const m = new Map<string, { name: string; pcts: number[]; n: number }>();
+    for (const x of list) {
+      const k = nqNrm(x.name);
+      const e = m.get(k) || { name: x.name, pcts: [], n: 0 };
+      e.pcts.push(x.stat.pct);
+      e.n += x.stat.n;
+      m.set(k, e);
+    }
+    return [...m.values()]
+      .map((e) => {
+        const pct = Math.round(e.pcts.reduce((a, b) => a + b, 0) / e.pcts.length);
+        return { name: e.name, stat: { n: e.n, ok: (pct / 100) * e.n, pct }, published: true };
+      })
+      .sort((a, b) => b.stat.pct - a.stat.pct || b.stat.n - a.stat.n);
+  }, [qRows, isAll]);
   const curIdx = qs.findIndex((x) => nqNrm(x.q) === nqNrm(cur));
-  const delta = qs[curIdx]?.delta ?? null;
+  const delta = isAll ? null : qs[curIdx]?.delta ?? null;
 
-  /* **القطاعات عمودان لكل قطاع**: الربع المعروض وما قبله — بطلب
-     صاحبة المنصة. والربع الذي لم يُرفع عمودٌ مخطَّط بـ«—» فلا تبقى
-     فجوةٌ تُربك القراءة. */
-  const prevQ = curIdx > 0 ? qs[curIdx - 1].q : prevName(cur);
-  const bySecPrev = useMemo(
-    () => (curIdx > 0 ? nqGroup(nqOfQuarter(items, qs[curIdx - 1].q), "sector") : []),
-    [items, qs, curIdx],
+  /* **عمودٌ لكل ربع في كل قطاع** — الأرباع الأربعة معاً بطلب
+     صاحبة المنصة، ويدخل الربع الرابع تلقائياً متى رُفع. والربع
+     الذي لا بيانات له في قطاعٍ عمودٌ مخطَّط بـ«—» فلا تبقى فجوةٌ
+     تُربك القراءة. والمخطَّط لا يتبع الربع المختار: هو المقارنة
+     نفسها بين الأرباع */
+  const secByQ = useMemo(
+    () => qs.map((x) => new Map(
+      nqGroup(nqOfQuarter(items, x.q), "sector").map((y) => [nqNrm(y.name), y.stat] as const),
+    )),
+    [items, qs],
   );
-  /* القطاعات بترتيب نسبة الربع المعروض، ومعها ما ظهر في السابق وحده */
   const secCols = useMemo(() => {
-    type Col = { name: string; now: NQStat | null; was: NQStat | null };
-    const prev = new Map(bySecPrev.map((x) => [nqNrm(x.name), x.stat]));
-    const out: Col[] = bySec.map((x) => ({ name: x.name, now: x.stat, was: prev.get(nqNrm(x.name)) || null }));
-    /* قطاعٌ كان في الربع السابق ولم يَرِد في المعروض يبقى ظاهراً،
-       وإلا بدا كأنه لم يكن */
-    for (const x of bySecPrev)
-      if (!out.some((y) => nqNrm(y.name) === nqNrm(x.name)))
-        out.push({ name: x.name, now: null, was: x.stat });
-    /* البحث وفلتر القطاع يعملان على ما يُعرض: الأعمدة في تبويب
-       القطاعات، والأسماء في تبويب الجهات */
+    type Col = { name: string; vals: (NQStat | null)[]; last: NQStat };
+    /* الترتيب بنسبة الربع الأخير، ثم ما ظهر في أرباعٍ سابقة وحدها */
+    const names: string[] = [];
+    const seen = new Set<string>();
+    const push = (n: string) => {
+      const k = nqNrm(n);
+      if (seen.has(k)) return;
+      seen.add(k);
+      names.push(n);
+    };
+    for (const x of bySec) push(x.name);
+    for (const g of nqGroup(items, "sector")) push(g.name);
+    const out: Col[] = [];
+    for (const name of names) {
+      const k = nqNrm(name);
+      const vals = secByQ.map((m) => m.get(k) || null);
+      const last = [...vals].reverse().find(Boolean);
+      if (!last) continue;
+      out.push({ name, vals, last });
+    }
     return out.filter((x) => (!f || x.name === f) && (!q || x.name.includes(q)));
-  }, [bySec, bySecPrev, f, q]);
+  }, [bySec, secByQ, items, f, q]);
 
   /* **قطاع كل جهة من سجلّ الجهات لا من صفوف الربع**: العرض الربعي
      لا ينشر قطاع الجهة، والمنصة تعرفه. والمطابقة بالاسم وبأسمائه
@@ -4341,12 +4370,22 @@ function NotesQPage({ t, canEdit, add, gear }: SecPageProps) {
             {qs.map((x) => (
               <button
                 key={x.q}
-                className={`chip sm ${nqNrm(x.q) === nqNrm(cur) ? "on" : ""}`}
+                className={`chip sm ${!isAll && nqNrm(x.q) === nqNrm(cur) ? "on" : ""}`}
                 onClick={() => setPick(x.q)}
               >
                 {x.q}
               </button>
             ))}
+            {/* **«الكل»**: الأرباع مجتمعةً — نسبة السنة مرجَّحةً بعدد
+                العناصر، والمعايير والجهات متوسطةً عليها */}
+            {qs.length > 1 && (
+              <button
+                className={`chip sm ${isAll ? "on" : ""}`}
+                onClick={() => setPick(NQ_ALL)}
+              >
+                {t("الكل", "All")}
+              </button>
+            )}
           </div>
 
           <div className="nq-top">
@@ -4362,6 +4401,11 @@ function NotesQPage({ t, canEdit, add, gear }: SecPageProps) {
               <div className="nq-k">
                 {t("نسبة العناصر المتعثرة الملتزمة بمعايير ملاحظات الأداء",
                    "Elements complying with the notes criteria")}
+                {isAll && (
+                  <em style={{ display: "block", fontStyle: "normal", color: "var(--muted)" }}>
+                    {t(`كل الأرباع — ${AR(qs.length)} أرباع`, `All ${qs.length} quarters`)}
+                  </em>
+                )}
               </div>
               <NqDelta d={delta} />
               <div className="nq-n">
@@ -4445,31 +4489,49 @@ function NotesQPage({ t, canEdit, add, gear }: SecPageProps) {
           </div>
 
           {tab === "sector" ? (
-            /* عمودان لكل قطاع: الربع المعروض وما قبله — بنفس تجسيم
-               أعمدة المؤشرات في «نظرة عامة» وأنحف منها */
+            /* **عمودٌ لكل ربع في كل قطاع** — الأرباع كلها معاً،
+               بنفس تجسيم أعمدة المؤشرات في «نظرة عامة» وأنحف منها.
+               والمختار منها عمودٌ مميَّز بإطار */
             <div className="nq-sec">
               <div className="nqk">
                 {secCols.map((x) => (
                   <div className="g" key={x.name}>
                     <div className="gb">
-                      {[{ q: prevQ, st: x.was }, { q: cur, st: x.now }].map((b, i) => (
-                        <div className={`c ${b.st ? "" : "na"}`} key={i} title={`${x.name} — ${b.q}`}>
-                          <div className="bw" style={b.st ? { height: `${Math.max(2, b.st.pct)}%` } : undefined}>
-                            <span className="v">{b.st ? `${AR(b.st.pct)}%` : "—"}</span>
-                            <span
-                              className="bar"
-                              style={b.st ? { background: NQ_TONE[nqBand(b.st.pct).tone] } : undefined}
-                            />
+                      {qs.map((qq, i) => {
+                        const st = x.vals[i];
+                        const on = !isAll && nqNrm(qq.q) === nqNrm(cur);
+                        return (
+                          <div
+                            className={`c ${st ? "" : "na"} ${on ? "on" : ""}`}
+                            key={qq.q}
+                            title={`${x.name} — ${qq.q}${st ? ` — ${st.pct}% من ${st.n}` : ""}`}
+                          >
+                            <div className="bw" style={st ? { height: `${Math.max(2, st.pct)}%` } : undefined}>
+                              <span className="v">{st ? `${AR(st.pct)}%` : "—"}</span>
+                              <span
+                                className="bar"
+                                style={st ? { background: NQ_TONE[nqBand(st.pct).tone] } : undefined}
+                              />
+                            </div>
+                            <span className="q">{nqQShort(qq.q)}</span>
                           </div>
-                          <span className="q">{b.q || "—"}</span>
-                        </div>
-                      ))}
+                        );
+                      })}
                     </div>
                     <div className="lb">
                       {x.name}
-                      <em>{t(`${AR((x.now || x.was)!.n)} عنصراً`, `${(x.now || x.was)!.n}`)}</em>
+                      <em>{t(`${AR(x.last.n)} عنصراً`, `${x.last.n}`)}</em>
                     </div>
                   </div>
+                ))}
+              </div>
+              {/* دليل الرموز: «ر1» تحت العمود، واسم الربع كاملاً هنا
+                  — الاسم الكامل تحت كل عمود يتراكب مع جاره */}
+              <div className="nqk-qs">
+                {qs.map((x) => (
+                  <span key={x.q} className={!isAll && nqNrm(x.q) === nqNrm(cur) ? "on" : ""}>
+                    <b>{nqQShort(x.q)}</b> {x.q}
+                  </span>
                 ))}
               </div>
               {/* شريط «الإجمالي» أُزيل بطلب صاحبة المنصة — الرقم نفسه
@@ -4524,7 +4586,7 @@ function NotesQPage({ t, canEdit, add, gear }: SecPageProps) {
             </>
           )}
 
-          {obs.some((o) => o.list.length) && (
+          {!isAll && obs.some((o) => o.list.length) && (
             <>
               <h4 className="nq-h">{t("أبرز المشاهدات وملاحظات المقيمين", "Evaluator observations")}</h4>
               <div className="nq-obs">

@@ -223,11 +223,18 @@ export function nqBreak(rows: NQRow[]): NQBreak[] {
     const g = txt(r.data.grp).trim() || "kpi";
     const e = m.get(g) || { grp: g, name: NAMES[g] || g, total: 0, parts: [] };
     const tn = txt(r.data.tone).trim();
-    e.parts.push({
-      label: txt(r.data.label).trim(),
-      n: nqNum(r.data.n),
-      tone: tn === "no" ? "no" : tn === "na" ? "na" : "wt",
-    });
+    const label = txt(r.data.label).trim();
+    /* **الجزء نفسه من عدة أرباع يُجمع لا يُكرَّر**: داخل الربع
+       الواحد الأسماء فريدة فلا يتغيّر شيء، وفي عرض «الكل» تصير
+       أجزاءً أربعةً مجموعةً لا اثني عشر صفّاً مكرراً */
+    const was = e.parts.find((x) => nqNrm(x.label) === nqNrm(label));
+    if (was) was.n += nqNum(r.data.n);
+    else
+      e.parts.push({
+        label,
+        n: nqNum(r.data.n),
+        tone: tn === "no" ? "no" : tn === "na" ? "na" : "wt",
+      });
     e.total += nqNum(r.data.n);
     m.set(g, e);
   }
@@ -298,6 +305,14 @@ export function nqQOrder(q: string): number {
   let n = Q_WORDS.findIndex((w) => s.includes(nqNrm(w))) + 1;
   if (!n) n = Number((s.match(/\bq\s*([1-4])\b/i) || [])[1] || 0);
   return y * 10 + n;
+}
+
+/** رمزٌ مختصر للربع («ر3») — تحت أعمدة المخطَّط حيث لا يتسع الاسم
+    الكامل ولا السنة؛ والأسماء كاملةً في دليلٍ أسفل المخطَّط.
+    وما لا يُفهم ترتيبه يبقى كما هو */
+export function nqQShort(q: string): string {
+  const n = nqQOrder(q) % 10;
+  return n ? `ر${n}` : q;
 }
 
 /** صفوف ربعٍ بعينه */
