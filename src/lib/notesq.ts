@@ -100,8 +100,23 @@ export const nqIsObs = (r: NQRow) => txt(r.data.row) === "obs";
  * المنصة أن يبقى الجدول «نفس اللي بالعرض».
  */
 export const nqIsEnt = (r: NQRow) => txt(r.data.row) === "ent";
-/** صفٌّ لا يدخل الحساب: ملاحظةٌ أو جهةٌ بالمقياس المنشور */
-const nqSkip = (r: NQRow) => nqIsObs(r) || nqIsEnt(r);
+/**
+ * صفُّ نِسَب المعايير الأربعة للإدارة كلها (`row: "crit"`).
+ * ------------------------------------------------------------
+ * حين لا تُتاح المعايير مفصَّلةً لكل قطاع — كما في عرض الربع
+ * الثالث: نسبة الالتزام لكل قطاع معلومة، والمعايير الأربعة معلنةٌ
+ * للإدارة جملةً — يُكتب صفٌّ واحد فيه `p1..p4` و`total` وزناً.
+ * **ولا يدخل مجاميع العناصر** وإلا عُدَّت العناصر مرّتين.
+ */
+export const nqIsCrit = (r: NQRow) => txt(r.data.row) === "crit";
+/** صفُّ توزيع العناصر المتعثرة (`row: "br"`) — مؤشرات ومبادرات */
+export const nqIsBr = (r: NQRow) => txt(r.data.row) === "br";
+/** صفُّ نصٍّ: تحدٍّ أو خطوةٌ قادمة (`row: "txt"`) */
+export const nqIsTxt = (r: NQRow) => txt(r.data.row) === "txt";
+/** صفٌّ لا يدخل الحساب: ملاحظةٌ أو جهةٌ بالمقياس المنشور أو صفُّ
+    معاييرَ أو توزيعٍ أو نصّ */
+const nqSkip = (r: NQRow) =>
+  nqIsObs(r) || nqIsEnt(r) || nqIsCrit(r) || nqIsBr(r) || nqIsTxt(r);
 /** صفُّ عنصر: فيه علامةُ معيارٍ واحدٍ على الأقل */
 export const nqIsItem = (r: NQRow) =>
   !nqSkip(r) && NQ_CKEYS.some((k) => nqCheck(r.data[k]) >= 0 && txt(r.data[k]) !== "");
@@ -159,11 +174,20 @@ export function nqTally(rows: NQRow[]): NQStat {
   return stat(n, ok);
 }
 
-/** نسبة كل معيارٍ من المعايير الأربعة — تتجاهل ما لا تفصيل فيه */
+/** نسبة كل معيارٍ من المعايير الأربعة — تتجاهل ما لا تفصيل فيه.
+    وصفُّ `crit` يُقرأ منه المعيار بوزنه هو، فهو موضوعٌ لهذا وحده. */
 export function nqCriteria(rows: NQRow[]): { name: string; stat: NQStat | null }[] {
+  const crits = rows.filter(nqIsCrit);
   return NQ_CRITERIA.map((name, i) => {
     let n = 0;
     let ok = 0;
+    for (const r of crits) {
+      const p = r.data[NQ_PKEYS[i]];
+      if (txt(p) === "") continue;
+      const w = Math.max(1, nqNum(r.data.total));
+      n += w;
+      ok += Math.min((nqNum(p) / 100) * w, w);
+    }
     for (const r of rows) {
       const got = nqOkOf(r, i);
       if (got < 0) continue;
@@ -172,6 +196,43 @@ export function nqCriteria(rows: NQRow[]): { name: string; stat: NQStat | null }
     }
     return { name, stat: n > 0 ? stat(n, ok) : null };
   });
+}
+
+/* ---------------- توزيع العناصر المتعثرة ---------------- */
+export type NQPart = { label: string; n: number; tone: "wt" | "no" | "na" };
+export type NQBreak = { grp: string; name: string; total: number; parts: NQPart[] };
+/**
+ * توزيع ما قُيِّم من عناصر: المؤشرات والمبادرات وأجزاء كلٍّ منها.
+ * يُقرأ من صفوف `row: "br"`، ولكل صفٍّ `grp` («kpi» أو «init»)
+ * و`label` و`n` و`tone`. والمجموعُ من الصفوف نفسها لا يُكتب.
+ */
+export function nqBreak(rows: NQRow[]): NQBreak[] {
+  const NAMES: Record<string, string> = { kpi: "المؤشرات", init: "المبادرات" };
+  const m = new Map<string, NQBreak>();
+  for (const r of rows) {
+    if (!nqIsBr(r)) continue;
+    const g = txt(r.data.grp).trim() || "kpi";
+    const e = m.get(g) || { grp: g, name: NAMES[g] || g, total: 0, parts: [] };
+    const tn = txt(r.data.tone).trim();
+    e.parts.push({
+      label: txt(r.data.label).trim(),
+      n: nqNum(r.data.n),
+      tone: tn === "no" ? "no" : tn === "na" ? "na" : "wt",
+    });
+    e.total += nqNum(r.data.n);
+    m.set(g, e);
+  }
+  /* المؤشرات أولاً ثم المبادرات — ترتيب العرض المعتمد */
+  return [...m.values()].sort((a, b) => (a.grp === "kpi" ? -1 : b.grp === "kpi" ? 1 : 0));
+}
+
+/* ---------------- الدروس المستفادة والخطوات القادمة ---------------- */
+/** نصوصُ مجموعةٍ بعينها («challenge» أو «next») بترتيب إدخالها */
+export function nqTexts(rows: NQRow[], grp: string): string[] {
+  return rows
+    .filter((r) => nqIsTxt(r) && txt(r.data.grp).trim() === grp)
+    .map((r) => txt(r.data.text).trim())
+    .filter(Boolean);
 }
 
 /** تجميعٌ على عمود — القطاع أو الجهة */

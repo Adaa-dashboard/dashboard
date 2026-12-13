@@ -15549,3 +15549,60 @@ select.qsel:hover { border-color: color-mix(in srgb, var(--g-700) 35%, var(--lin
   width: auto !important;
   margin: 0;
 }
+
+/* ---------- توزيع العناصر المتعثرة المُقيَّمة (ملاحظات الأداء) ----------
+   إجماليٌّ في الصدارة ثم عمودان: المؤشرات والمبادرات وأجزاء كلٍّ
+   منهما بلون حالته — كما في العرض الربعي المعتمد. */
+.nq-br {
+  border: 1px solid var(--border);
+  border-radius: 16px;
+  background: var(--panel);
+  padding: 14px 16px 16px;
+  margin-top: 14px;
+}
+.nq-br .hd { text-align: center; margin-bottom: 12px; }
+.nq-br .hd b {
+  display: block;
+  font-family: "Noto Kufi Arabic", sans-serif;
+  font-size: 26px; font-weight: 800; color: var(--g-900); line-height: 1.1;
+}
+.nq-br .hd span { font-size: 11px; color: var(--muted); }
+.nq-br .gs { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; }
+@media (max-width: 760px) { .nq-br .gs { grid-template-columns: 1fr; } }
+.nq-br .g { border: 1px solid var(--line2); border-radius: 13px; overflow: hidden; }
+.nq-br .gh {
+  background: var(--g-800); color: #fff; text-align: center; padding: 7px 10px;
+  font-family: "Noto Kufi Arabic", sans-serif; font-size: 11.5px; font-weight: 800;
+}
+.nq-br .gn {
+  text-align: center; padding: 9px 10px 6px;
+  font-family: "Noto Kufi Arabic", sans-serif; font-size: 15px; font-weight: 800; color: var(--gt-900);
+}
+.nq-br ul { list-style: none; margin: 0; padding: 0 12px 12px; }
+.nq-br li {
+  display: flex; align-items: center; gap: 8px;
+  font-size: 11.5px; color: var(--ink-2); line-height: 1.7;
+}
+.nq-br li b { font-family: "Noto Kufi Arabic", sans-serif; font-weight: 800; color: var(--text); }
+.nq-br .tn { width: 26px; height: 11px; border-radius: 3px; flex: none; }
+.nq-br .tn.wt { background: #e0971a; }
+.nq-br .tn.no { background: #c0392b; }
+.nq-br .tn.na { background: #c9cfcd; }
+
+/* ---------- أبرز التحديات والخطوات القادمة ---------- */
+.nq-two { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; }
+@media (max-width: 900px) { .nq-two { grid-template-columns: 1fr; } }
+.nq-ls ul { list-style: none; margin: 0; padding: 0; }
+.nq-ls li {
+  position: relative;
+  padding: 7px 18px 7px 0;
+  font-size: 12px; line-height: 1.75; color: var(--ink-2);
+  border-bottom: 1px solid var(--line2);
+}
+.nq-ls li:last-child { border-bottom: none; }
+.nq-ls li::before {
+  content: "";
+  position: absolute; inset-inline-start: 0; top: 15px;
+  width: 7px; height: 7px; border-radius: 50%; background: var(--g-600);
+}
+.nq-ls.nx li::before { background: var(--gold); }

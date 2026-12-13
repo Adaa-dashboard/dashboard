@@ -5,7 +5,9 @@ import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { apiFetch } from "@/lib/api";
 import { CycleBar, CYCLE_CFG } from "./Cycle";
 import {
-  nqTally, nqCriteria, nqGroup, nqQuarters, nqQOrder, nqObs, nqOfQuarter,
+  nqTally, nqCriteria, nqGroup, nqQuarters, nqQOrder, nqObs,
+  nqBreak,
+  nqTexts, nqOfQuarter,
   nqKeyOf, nqNrm, nqCheck, nqBand, nqEntities, NQ_BANDS, NQ_CKEYS, type NQStat,
 } from "@/lib/notesq";
 import { writeXlsx, readXlsxSheets, readPptxSlides } from "@/lib/sheet";
@@ -4154,6 +4156,10 @@ function NotesQPage({ t, canEdit, add, gear }: SecPageProps) {
   const all = useMemo(() => nqTally(qRows), [qRows]);
   const crit = useMemo(() => nqCriteria(qRows), [qRows]);
   const obs = useMemo(() => nqObs(qRows), [qRows]);
+  /* توزيع ما قُيِّم (مؤشرات ومبادرات) ودروسُ الربع — تُعرض إن وُجدت */
+  const brk = useMemo(() => nqBreak(qRows), [qRows]);
+  const chall = useMemo(() => nqTexts(qRows, "challenge"), [qRows]);
+  const next = useMemo(() => nqTexts(qRows, "next"), [qRows]);
   const bySec = useMemo(() => nqGroup(qRows, "sector"), [qRows]);
   const byEnt = useMemo(() => nqEntities(qRows), [qRows]);
   const curIdx = qs.findIndex((x) => nqNrm(x.q) === nqNrm(cur));
@@ -4294,6 +4300,37 @@ function NotesQPage({ t, canEdit, add, gear }: SecPageProps) {
             </div>
           </div>
 
+          {/* **ما قُيِّم من عناصر متعثرة**: إجماليٌّ ثم عمودان —
+              المؤشرات والمبادرات وأجزاء كلٍّ منهما بألوان حالتها.
+              لا تظهر إن لم تُرفع صفوف التوزيع */}
+          {brk.length > 0 && (
+            <div className="nq-br">
+              <div className="hd">
+                <b>{AR(brk.reduce((a, g) => a + g.total, 0))}</b>
+                <span>{t("مؤشر ومبادرة متعثّرة جرى تقييمها", "evaluated elements")}</span>
+              </div>
+              <div className="gs">
+                {brk.map((g) => (
+                  <div className="g" key={g.grp}>
+                    <div className="gh">{g.name}</div>
+                    <div className="gn">
+                      {AR(g.total)} {g.grp === "kpi" ? t("مؤشر", "KPIs") : t("مبادرة", "initiatives")}
+                    </div>
+                    <ul>
+                      {g.parts.map((p, i) => (
+                        <li key={i}>
+                          <i className={`tn ${p.tone}`} />
+                          <b>{AR(p.n)}</b>
+                          <span>{p.label}</span>
+                        </li>
+                      ))}
+                    </ul>
+                  </div>
+                ))}
+              </div>
+            </div>
+          )}
+
           {/* تبويب «البيانات» أُزيل بطلب صاحبة المنصة — والتصحيح
               يصير برفع ملف إكسل */}
           <div className="chips" style={{ margin: "14px 0 10px" }}>
@@ -4388,6 +4425,31 @@ function NotesQPage({ t, canEdit, add, gear }: SecPageProps) {
             </>
           )}
         </>
+      )}
+
+      {(chall.length > 0 || next.length > 0) && (
+        <div className="nq-two">
+          {chall.length > 0 && (
+            <div className="nq-ls">
+              <h4 className="nq-h">{t("أبرز التحديات", "Key challenges")}</h4>
+              <ul>
+                {chall.map((x, i) => (
+                  <li key={i}>{x}</li>
+                ))}
+              </ul>
+            </div>
+          )}
+          {next.length > 0 && (
+            <div className="nq-ls nx">
+              <h4 className="nq-h">{t("الخطوات القادمة", "Next steps")}</h4>
+              <ul>
+                {next.map((x, i) => (
+                  <li key={i}>{x}</li>
+                ))}
+              </ul>
+            </div>
+          )}
+        </div>
       )}
 
       <UndoBar step={undoTop} onUndo={() => void undo()} onClose={dismissUndo} t={t} />
