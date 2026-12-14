@@ -6573,11 +6573,19 @@ export default function Portfolio({
       })
       .catch(() => setNq(null));
   }, []);
+  /* **جودة الملاحظات رقمٌ شخصي: جهاتي أنا** — بطلب صاحبة المنصة.
+     بقية مربّعات المحفظة تتبع النطاق (مدير الإدارة المنصةَ كلها،
+     ومدير القطاع فريقَه)، وكانت هذه تتبعه معها فيرى صاحب الجهة
+     الواحدة رقم الإدارة لا رقمه. ومن لا جهة له — كالمدير — يبقى
+     على نطاقه، وإلا خلا مربّعه. */
   const noteQ = useMemo(() => {
-    if (!nq || !scopeEntNames.length) return null;
-    const st = nqForEntities(nq.rows, scopeEntNames);
-    return st ? { pct: st.pct, q: nq.q } : null;
-  }, [nq, scopeEntNames]);
+    if (!nq) return null;
+    const mine = regNames.length > 0;
+    const names = mine ? regNames : scopeEntNames;
+    if (!names.length) return null;
+    const st = nqForEntities(nq.rows, names);
+    return st ? { pct: st.pct, q: nq.q, mine } : null;
+  }, [nq, regNames, scopeEntNames]);
   const curQ = Math.floor(new Date().getMonth() / 3) + 1;
   const qLate = entities.filter((r) => {
     const q: number[] = Array.isArray(r.data.q) ? r.data.q : [];
@@ -6674,6 +6682,7 @@ export default function Portfolio({
           got = noteQ ? noteQ.pct : null;
           src = noteQ
             ? `${t("من صفحة جودة ملاحظات الأداء", "From the notes-quality page")} · ${noteQ.q}`
+              + (noteQ.mine ? ` · ${t("جهاتي", "my entities")}` : "")
             : g.how;
           break;
         /* خطتي التطويرية: ما اكتمل من جدارات الخطة. وقبل أن
