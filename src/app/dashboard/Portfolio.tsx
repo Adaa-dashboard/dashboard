@@ -5774,7 +5774,9 @@ function LeadPreview({ t, onBack }: { t: T; onBack: () => void }) {
             </div>
             <div className="kp">
               <div className="k">{t("جودة ملاحظات القطاع", "Sector notes quality")}</div>
-              <div className="v">{teamNq ? `${teamNq.pct}%` : "0%"}</div>
+              {/* **«—» لا «0%»**: الربع الأخير قد لا تكون فيه صفوف
+                  جهات بعد، فالصفر يُقرأ التزاماً معدوماً وهو لا رقم */}
+              <div className="v">{teamNq ? `${teamNq.pct}%` : "—"}</div>
             </div>
           </div>
 

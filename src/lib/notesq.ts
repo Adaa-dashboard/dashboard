@@ -418,7 +418,12 @@ export function nqForEntities(rows: NQRow[], names: Iterable<string>): NQStat | 
   if (pub.length) {
     const n = pub.reduce((a, x) => a + x.stat.n, 0);
     const ok = pub.reduce((a, x) => a + x.stat.ok, 0);
-    return { n, ok, pct: n > 0 ? Math.round((ok / n) * 100) : 0 };
+    if (n > 0) return { n, ok, pct: Math.round((ok / n) * 100) };
+    /* **عرضٌ لا ينشر عدد عناصر كل جهة** (كعرض الربع الأول): الوزن
+       بالعدد مستحيل، فالمتوسط البسيط لنِسَبها — لا صفرٌ يُقرأ
+       التزاماً معدوماً */
+    const pct = Math.round(pub.reduce((a, x) => a + x.stat.pct, 0) / pub.length);
+    return { n: 0, ok: 0, pct };
   }
   const sub = rows.filter((r) => !nqSkip(r) && mine.has(nqNrm(r.data.entity)));
   if (!sub.length) return null;
