@@ -387,19 +387,27 @@ export function nqObs(rows: NQRow[]): { name: string; list: NQObs[] }[] {
  * متى وُجدت صفوف `ent` في الربع عُرضت بنسبها المنشورة — «نفس اللي
  * بالعرض». وإلا اشتُقّت من الصفوف العادية بمقياس الأربعة كلِّها.
  */
-export function nqEntities(rows: NQRow[]): { name: string; stat: NQStat; published: boolean }[] {
+export type NQEnt = { name: string; sector: string; stat: NQStat; published: boolean };
+export function nqEntities(rows: NQRow[]): NQEnt[] {
   const ent = rows.filter(nqIsEnt);
   if (ent.length) {
     return ent
       .map((r) => {
         const n = nqNum(r.data.total);
         const pct = Math.round(nqNum(r.data.pct));
-        return { name: txt(r.data.entity).trim(), stat: { n, ok: (pct / 100) * n, pct }, published: true };
+        /* **قطاع الجهة من صفّها متى كُتب فيه** — ملف التقييم يحمله،
+           فلا يُنتظر سجلّ الجهات ولا تُخطئ المطابقة بالاسم */
+        return {
+          name: txt(r.data.entity).trim(),
+          sector: txt(r.data.sector).trim(),
+          stat: { n, ok: (pct / 100) * n, pct },
+          published: true,
+        };
       })
       .filter((x) => !!x.name)
       .sort((a, b) => b.stat.pct - a.stat.pct || b.stat.n - a.stat.n);
   }
-  return nqGroup(rows, "entity").map((x) => ({ ...x, published: false }));
+  return nqGroup(rows, "entity").map((x) => ({ ...x, sector: "", published: false }));
 }
 
 /* ---------------- ما يخصّ موظفاً بعينه ---------------- */

@@ -4200,10 +4200,11 @@ function NotesQPage({ t, canEdit, add, gear }: SecPageProps) {
     if (!isAll) return list;
     /* **في «الكل» الجهة سطرٌ واحد**: متوسط نِسَبها في الأرباع التي
        وردت فيها، لا ثلاثة أسطر باسمها. والعدد مجموع عناصرها */
-    const m = new Map<string, { name: string; pcts: number[]; n: number }>();
+    const m = new Map<string, { name: string; sector: string; pcts: number[]; n: number }>();
     for (const x of list) {
       const k = nqNrm(x.name);
-      const e = m.get(k) || { name: x.name, pcts: [], n: 0 };
+      const e = m.get(k) || { name: x.name, sector: "", pcts: [], n: 0 };
+      if (!e.sector && x.sector) e.sector = x.sector;
       e.pcts.push(x.stat.pct);
       e.n += x.stat.n;
       m.set(k, e);
@@ -4211,7 +4212,7 @@ function NotesQPage({ t, canEdit, add, gear }: SecPageProps) {
     return [...m.values()]
       .map((e) => {
         const pct = Math.round(e.pcts.reduce((a, b) => a + b, 0) / e.pcts.length);
-        return { name: e.name, stat: { n: e.n, ok: (pct / 100) * e.n, pct }, published: true };
+        return { name: e.name, sector: e.sector, stat: { n: e.n, ok: (pct / 100) * e.n, pct }, published: true };
       })
       .sort((a, b) => b.stat.pct - a.stat.pct || b.stat.n - a.stat.n);
   }, [qRows, isAll]);
@@ -4284,16 +4285,18 @@ function NotesQPage({ t, canEdit, add, gear }: SecPageProps) {
      الجهة التي لا قطاع لها في السجلّ تنزل في مجموعة أخيرة ولا
      تختفي. و`null` إن لم يُعرف قطاع أيّ جهة ⇒ يعود العرض المسطّح */
   const entBySec = useMemo(() => {
-    if (!Object.keys(entSec).length) return null;
     type G = { name: string; list: typeof entRows };
     const m = new Map<string, G>();
     for (const x of entRows) {
-      const sec = entSec[nqNrm(x.name)] || "";
+      /* **قطاع الصفّ أولاً ثم سجلّ الجهات**: ملف تقييم الربع يحمل
+         القطاع لكل جهة، وهو أدقّ من المطابقة بالاسم */
+      const sec = cxSector(x.sector) || entSec[nqNrm(x.name)] || "";
       const k = sec || "\u200e";
       const g = m.get(k) || { name: sec, list: [] };
       g.list.push(x);
       m.set(k, g);
     }
+    /* لا قطاع لأيّ جهة ⇒ العرض المسطّح كما كان */
     if (!m.size || (m.size === 1 && m.has("\u200e"))) return null;
     const order = (n: string) => {
       const i = INST_SECTORS.indexOf(n);
