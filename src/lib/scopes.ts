@@ -198,9 +198,14 @@ export const PAGE_ROWS: { title: string; rows: PageRow[] }[] = [
   },
 ];
 
-/* الموظف الجديد: نظرة عامة ومهامه في محفظتي ولا شيء غيرهما —
-   والإنجاز الأسبوعي وصفحات الأقسام تُمنح لمن يخصّه */
-export const DEFAULT_SCOPES: Scope[] = ["overview", "tasks", "docs", "entities"];
+/* الموظف الجديد: نظرة عامة ومحفظته والمنهجيات والجهات، **ومعها
+   اطّلاعٌ على صفحات «العناوين الأساسية» السبع** — بطلب صاحبة
+   المنصة أن يراها الجميع. والتحرير يبقى لمن يخصّه، فلا `…:edit`
+   هنا. (الحسابات القائمة تُمنحها من `supabase/perf-scopes-main-view.sql`.) */
+export const DEFAULT_SCOPES: Scope[] = [
+  "overview", "tasks", "docs", "entities",
+  "sessions", "natstrat", "inststrat", "outputs", "cx", "projects", "notesq",
+];
 
 /* مفاتيح الإدارة: تُستثنى من «كل شيء عدا الإعدادات» — وهو ما
    يُمنح لحسابٍ من خارج الإدارة يُراد له اطّلاعٌ واسع بلا تحكّم */
