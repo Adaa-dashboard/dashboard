@@ -3,7 +3,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import type { ReactNode } from "react";
 import { apiFetch } from "@/lib/api";
-import { nqQuarters, nqOfQuarter, nqForEntities, nqGroup, nqNrm } from "@/lib/notesq";
+import { nqQuarters, nqOfQuarter, nqOfYear, nqForEntities, nqGroup, nqNrm } from "@/lib/notesq";
 import { loadUserData, saveUserData } from "@/lib/userdata";
 import { sb } from "@/lib/supa";
 import { commitStats, ownerMap, nrm, type CommitRow } from "@/lib/commit";
@@ -5682,9 +5682,10 @@ function LeadPreview({ t, onBack }: { t: T; onBack: () => void }) {
         cx: (Array.isArray(cx.items) ? cx.items : []) as MineRow[],
       });
       const rows = (Array.isArray(nqr.items) ? nqr.items : []) as { data: Rec }[];
-      const qs = nqQuarters(rows);
-      const last = qs[qs.length - 1]?.q || "";
-      setNq(last ? { rows: nqOfQuarter(rows, last), q: last } : null);
+      /* السنة كاملةً — كما في محفظة الاستشاري */
+      const y = nqOfYear(rows);
+      const qn = nqQuarters(y.rows).length;
+      setNq(y.rows.length ? { rows: y.rows, q: `${y.year} — ${qn} أرباع` } : null);
       /* الافتراضي: عمر العتيق إن وُجد، وإلا أول مديرٍ في القائمة */
       const leads = list.filter((x) => x.isLead);
       const omar = leads.find((x) => nrm(x.name).includes(nrm("عمر العتيق")));
@@ -6564,9 +6565,11 @@ export default function Portfolio({
       .then((r) => r.json())
       .then((d) => {
         const rows = (Array.isArray(d.items) ? d.items : []) as { data: Rec }[];
-        const qs = nqQuarters(rows);
-        const last = qs[qs.length - 1]?.q || "";
-        setNq(last ? { rows: nqOfQuarter(rows, last), q: last } : null);
+        /* **السنة كاملةً لا آخر ربع**: الهدف سنويٌّ، وجهةٌ التزمت
+           في أرباعها كلها لا يصحّ أن يُقاس صاحبها بربعٍ واحد */
+        const y = nqOfYear(rows);
+        const qn = nqQuarters(y.rows).length;
+        setNq(y.rows.length ? { rows: y.rows, q: `${y.year} — ${qn} أرباع` } : null);
       })
       .catch(() => setNq(null));
   }, []);
@@ -7316,7 +7319,7 @@ export default function Portfolio({
             فنسبتُه صفر — بطلب صاحبة المنصة */}
         <div className="kp">
           <div className="k">{t("نسبة الالتزام بجودة ملاحظات الأداء", "Notes quality")}</div>
-          <div className="v">{noteQ ? `${noteQ.pct}%` : "0%"}</div>
+          <div className="v">{noteQ ? `${noteQ.pct}%` : "—"}</div>
         </div>
       </div>
 

@@ -315,6 +315,25 @@ export function nqQShort(q: string): string {
   return n ? `ر${n}` : q;
 }
 
+/**
+ * صفوف **آخر سنةٍ** في البيانات، ومعها رقم السنة.
+ * ------------------------------------------------------------
+ * أرقام الاستشاريين والقطاعات **سنويةٌ لا ربعية** — بطلب صاحبة
+ * المنصة: الهدف سنويٌّ، وجهةٌ التزمت في ثلاثة أرباع لا يصحّ أن
+ * يُقاس صاحبها بآخر ربعٍ وحده. والسنة أحدثُ سنةٍ في الصفوف، فلا
+ * تختلط 2027 بـ2026 حين تُرفع.
+ */
+export function nqOfYear(rows: NQRow[]): { year: number; rows: NQRow[] } {
+  const yearOf = (r: NQRow) => Math.floor(nqQOrder(txt(r.data.quarter)) / 10);
+  let y = 0;
+  for (const r of rows) {
+    const yy = yearOf(r);
+    if (yy > y) y = yy;
+  }
+  if (!y) return { year: 0, rows };
+  return { year: y, rows: rows.filter((r) => yearOf(r) === y) };
+}
+
 /** صفوف ربعٍ بعينه */
 export const nqOfQuarter = (rows: NQRow[], q: string): NQRow[] =>
   rows.filter((r) => nqNrm(r.data.quarter) === nqNrm(q));
