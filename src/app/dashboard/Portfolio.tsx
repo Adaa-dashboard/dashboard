@@ -3,7 +3,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import type { ReactNode } from "react";
 import { apiFetch } from "@/lib/api";
-import { nqQuarters, nqOfQuarter, nqForEntities } from "@/lib/notesq";
+import { nqQuarters, nqOfQuarter, nqForEntities, nqGroup, nqNrm } from "@/lib/notesq";
 import { loadUserData, saveUserData } from "@/lib/userdata";
 import { sb } from "@/lib/supa";
 import { commitStats, ownerMap, nrm, type CommitRow } from "@/lib/commit";
@@ -14,6 +14,7 @@ import { IconGear } from "./icons";
 import { publishUndo } from "@/lib/undoBus";
 import {
   useLogos, logoKey, SESS_SHORT, INST_COLS, INST_SECTORS, CX_COLS, CX_QS, cxStagesOf, SECTION_TITLE,
+  cxSector,
   NAT_TRACK, TRACK_STATE, natTrack,
 } from "./Sections";
 import { OP_OWNERS, ALL_STATUSES, statusesOf, opFix, opRoles, opStatus, opTone } from "./OpPlan";
@@ -4299,6 +4300,10 @@ function personGoals(a: {
   commit?: CommitRow;
   /** صفوف آخر ربعٍ في جودة ملاحظات الأداء */
   nq: { rows: { data: Rec }[]; q: string } | null;
+  /** نسبةٌ جاهزة لجودة الملاحظات تُستعمل بدل حسابها من جهاته —
+      صفحة المدير تمرّر **نسبة قطاعه** المنشورة في الصفحة نفسها.
+      `undefined` ⇒ تُحسب من جهاته كما في محفظته */
+  nqPct?: number | null;
   /** نسخةُ أهدافه المحفوظة في محفظته — الأرقام المُدخَلة
       والتعديلات والمؤشرات المضافة والملاحظات */
   mirror?: Rec;
@@ -4316,7 +4321,7 @@ function personGoals(a: {
     cx: mineOf("cx").filter((r) => num(r.data.counted) === 1).length,
     natstrat: nat.length ? Math.round(nat.reduce((x, r) => x + num(r.data.meas), 0) / nat.length) : null,
     commit: a.commit ? a.commit.pct : null,
-    opplan: nqSt ? nqSt.pct : null,
+    opplan: a.nqPct !== undefined ? a.nqPct : nqSt ? nqSt.pct : null,
   };
   const SRC: Record<string, string> = {
     inststrat: "من صفحة الاستراتيجيات المؤسسية",
@@ -5514,6 +5519,7 @@ function LeadPreview({ t, onBack }: { t: T; onBack: () => void }) {
   const [chg, setChg] = useState<{ owner: string; sla: number | null; workDays: number | null }[]>([]);
   const [secs, setSecs] = useState<Record<MainSec, MineRow[]>>({ natstrat: [], inststrat: [], cx: [] });
   const [nq, setNq] = useState<{ rows: { data: Rec }[]; q: string } | null>(null);
+  const [sectors, setSectors] = useState<{ id: string; name: string }[]>([]);
   const [loaded, setLoaded] = useState(false);
   /* الضغط على بطاقة فردٍ يفتح صفحته كما تُفتح من محفظة مديره */
   const [open, setOpen] = useState<{ g: Grant; score: { pct: number | null; have: number } } | null>(null);
@@ -5521,7 +5527,7 @@ function LeadPreview({ t, onBack }: { t: T; onBack: () => void }) {
   useEffect(() => {
     let live = true;
     void (async () => {
-      const [pp, en, ch, nat, inst, cx, nqr] = await Promise.all([
+      const [pp, en, ch, nat, inst, cx, nqr, sc] = await Promise.all([
         apiFetch("/api/people").then((r) => r.json()).catch(() => ({})),
         apiFetch("/api/entities").then((r) => r.json()).catch(() => ({})),
         apiFetch("/api/changes").then((r) => r.json()).catch(() => ({})),
@@ -5529,8 +5535,10 @@ function LeadPreview({ t, onBack }: { t: T; onBack: () => void }) {
         apiFetch("/api/items?section=inststrat").then((r) => r.json()).catch(() => ({})),
         apiFetch("/api/items?section=cx").then((r) => r.json()).catch(() => ({})),
         apiFetch("/api/items?section=notesq").then((r) => r.json()).catch(() => ({})),
+        apiFetch("/api/sectors").then((r) => r.json()).catch(() => ({})),
       ]);
       if (!live) return;
+      setSectors((Array.isArray(sc.sectors) ? sc.sectors : []) as { id: string; name: string }[]);
       const list = (Array.isArray(pp.people) ? pp.people : []) as PPerson[];
       setPeople(list);
       setEnts((Array.isArray(en.entities) ? en.entities : []) as Rec[]);
@@ -5628,13 +5636,33 @@ function LeadPreview({ t, onBack }: { t: T; onBack: () => void }) {
     const pct = total ? Math.round(((total - late) / total) * 100) : 0;
     return { name: "", photo: "", total, late, ok: total - late, raw: pct, pct, avg: 0 } as CommitRow;
   }, [commitAll, team, person]);
-  const teamNq = useMemo(
-    () => (nq && teamEnts.size ? nqForEntities(nq.rows, [...teamEnts]) : null),
-    [nq, teamEnts],
-  );
+  /* **جودة ملاحظات القطاع = نسبة قطاعه المنشورة في الصفحة نفسها**
+     — بطلب صاحبة المنصة: «كل مدير قطاع يكون عنده نسبة قطاعه».
+     تُقرأ من صفوف قطاعات آخر ربعٍ مرفوع، مرجَّحةً بعدد العناصر إن
+     كان للمدير أكثر من قطاع. فهي عين ما تعلنه صفحة جودة ملاحظات
+     الأداء لذلك القطاع، لا حسبةٌ أخرى من جهات فريقه.
+     ومن لا قطاع له في الهيكل، أو قطاعٌ لا صفَّ له في الربع ⇒ `null`
+     فتظهر «—» ولا يُحتسب المؤشر صفراً */
+  const mySecNames = useMemo(() => {
+    const want = new Set((person?.sectorIds || []).map(String));
+    return sectors.filter((x) => want.has(String(x.id))).map((x) => x.name);
+  }, [person, sectors]);
+  const secNq = useMemo(() => {
+    if (!nq || !mySecNames.length) return null;
+    const keys = new Set(mySecNames.map((n) => nqNrm(cxSector(n))));
+    const g = nqGroup(nq.rows, "sector").filter((x) => keys.has(nqNrm(cxSector(x.name))));
+    if (!g.length) return null;
+    const n = g.reduce((a, x) => a + x.stat.n, 0);
+    const ok = g.reduce((a, x) => a + x.stat.ok, 0);
+    if (!n) return null;
+    return { n, pct: Math.round((ok / n) * 100), names: g.map((x) => x.name) };
+  }, [nq, mySecNames]);
   const score = useMemo(
-    () => personGoals({ name: person?.name || "", ents: teamEnts, all: secs, commit: teamCommit, nq }),
-    [person, teamEnts, secs, teamCommit, nq],
+    () => personGoals({
+      name: person?.name || "", ents: teamEnts, all: secs, commit: teamCommit, nq,
+      nqPct: secNq ? secNq.pct : null,
+    }),
+    [person, teamEnts, secs, teamCommit, nq, secNq],
   );
 
   /** بنود الأقسام الثلاثة في القطاع كلّه — لا جهات المدير وحده */
@@ -5774,9 +5802,14 @@ function LeadPreview({ t, onBack }: { t: T; onBack: () => void }) {
             </div>
             <div className="kp">
               <div className="k">{t("جودة ملاحظات القطاع", "Sector notes quality")}</div>
-              {/* **«—» لا «0%»**: الربع الأخير قد لا تكون فيه صفوف
-                  جهات بعد، فالصفر يُقرأ التزاماً معدوماً وهو لا رقم */}
-              <div className="v">{teamNq ? `${teamNq.pct}%` : "—"}</div>
+              {/* **«—» لا «0%»**: قطاعٌ بلا صفٍّ في الربع الأخير لا
+                  رقم له، والصفر يُقرأ التزاماً معدوماً */}
+              <div
+                className="v"
+                title={secNq ? `${secNq.names.join(" · ")} — ${nq?.q || ""} · ${secNq.n} عنصراً` : ""}
+              >
+                {secNq ? `${secNq.pct}%` : "—"}
+              </div>
             </div>
           </div>
 
