@@ -745,6 +745,25 @@ export async function apiFetch(path: string, init: Init = {}) {
       return ok({ ok: true });
     }
 
+    /* تعديل الجهة نفسها: اسمها وقطاعها — من بطاقتها في «جهاتي».
+       كان الاسم لا يُصحَّح إلا بحذف الجهة وإعادة إضافتها، فتضيع
+       نقاط تواصلها معها. والحارس RLS (`perf_ent_write`) لا هنا. */
+    if (p === "/api/entities" && method === "PATCH") {
+      const me = await whoAmI();
+      if (!me) return err("غير مصرّح", 401);
+      const id = str(body.id);
+      if (!id) return err("لا توجد جهة", 400);
+      const patch: Record<string, unknown> = {};
+      if (str(body.name).trim()) patch.name = str(body.name).trim();
+      if (body.sector !== undefined) patch.sector = str(body.sector).trim();
+      if (body.kind !== undefined) patch.kind = str(body.kind).trim();
+      if (!Object.keys(patch).length) return ok({ ok: true, id });
+      const { data, error } = await s.from("perf_entities").update(patch).eq("id", id).select("id");
+      if (error) return err(error.message, 403);
+      if (!data?.length) return err("تعديل اسم الجهة لصاحب صلاحية «تحرير الجهات»", 403);
+      return ok({ ok: true, id });
+    }
+
     if (p === "/api/entities" && method === "GET") {
       const me = await whoAmI();
       if (!me) return err("غير مصرّح", 401);
@@ -914,6 +933,10 @@ export async function apiFetch(path: string, init: Init = {}) {
                               ["email", "email"], ["phone", "phone"], ["note", "note"],
                               ["role", "role"], ["side", "side"]] as const)
         if (body[k] !== undefined && str(body[k]) !== "") patch[col] = str(body[k]);
+      /* **نقل الجهة إلى زميل**: ربط النقطة بحسابه — فتنتقل الجهة
+         إلى «جهاتي» عنده وتخرج من عند سابقها. و`""` يفكّ الربط */
+      if (body.userId !== undefined)
+        patch.user_id = str(body.userId) === "" ? null : Number(str(body.userId));
       if (id) {
         const { data, error } = await s.from("perf_contacts").update(patch).eq("id", id).select("id,entity_id");
         if (error) return err(error.message, 403);

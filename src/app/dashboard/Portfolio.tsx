@@ -12,6 +12,7 @@ import { EMPTY_NOTES, firstLine, preview, whenAr, type NotesData } from "./Notes
 import { PIcon, IconPicker } from "./pickicons";
 import { IconGear } from "./icons";
 import { publishUndo } from "@/lib/undoBus";
+import { subscribeEntEdit } from "@/lib/entEditBus";
 import {
   useLogos, logoKey, SESS_SHORT, INST_COLS, INST_SECTORS, CX_COLS, CX_QS, cxStagesOf, SECTION_TITLE,
   cxSector,
@@ -4053,24 +4054,80 @@ function ShareRow({
   );
 }
 
-function EntCard({
-  x, logo, t, onDone,
+/* ============================================================
+   تحرير الجهة من بطاقتها — قلمٌ واحد في زاويتها
+   ------------------------------------------------------------
+   كان في الزاوية زرّ حذفٍ وحده، واسم الجهة لا يُصحَّح إلا بحذفها
+   وإعادة إضافتها فتضيع نقاط تواصلها. والآن قلمٌ يفتح لوحةً فيها:
+   اسم الجهة وقطاعها · نقل الجهة إلى زميل · حذف الجهة.
+   والحارس RLS في الحالات الثلاث، فردُّ الخادم يُعرض كما هو.
+   ============================================================ */
+function EntEdit({
+  x, t, onDone, onClose,
 }: {
   x: RegRow;
-  logo?: string;
   t: T;
   onDone: () => void;
+  onClose: () => void;
 }) {
-  const ours = x.ours || [];
-  const theirs = (x.theirs || []).filter((c) => !isVro(c));
-  const vro = (x.theirs || []).filter(isVro);
-  const lvl = (x.myLevel || "primary") as MyLevel;
+  const [name, setName] = useState(txt(x.name));
+  const [sector, setSector] = useState(txt(x.sector));
+  const [to, setTo] = useState("");
+  const [people, setPeople] = useState<{ id: string; name: string }[]>([]);
   const [busy, setBusy] = useState(false);
   const [err, setErr] = useState("");
+  const [msg, setMsg] = useState("");
 
-  /* حذف الجهة من السجلّ — ونقاط تواصلها معها. والحارس RLS
-     (`entities:edit`)، فمن لا يملكها تصله رسالةٌ صريحة بدل زرٍّ
-     لا يفعل شيئاً */
+  useEffect(() => {
+    void apiFetch("/api/people").then((r) => r.json())
+      .then((d) => setPeople((Array.isArray(d.people) ? d.people : []) as { id: string; name: string }[]))
+      .catch(() => setPeople([]));
+  }, []);
+
+  async function send(url: string, method: string, body: Rec, okMsg: string) {
+    setBusy(true);
+    setErr("");
+    setMsg("");
+    const r = await apiFetch(url, {
+      method,
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify(body),
+    });
+    setBusy(false);
+    if (!r.ok) {
+      const j = await r.json().catch(() => ({}));
+      setErr(txt(j.error) || t("تعذّر الحفظ", "Save failed"));
+      return false;
+    }
+    setMsg(okMsg);
+    onDone();
+    return true;
+  }
+
+  const saveName = () => {
+    if (!name.trim()) {
+      setErr(t("اسم الجهة مطلوب", "Name is required"));
+      return;
+    }
+    void send("/api/entities", "PATCH",
+      { id: x.entityId, name: name.trim(), sector },
+      t("حُفظ", "Saved"));
+  };
+
+  /* النقل يغيّر صاحب نقطة المركز: حسابه واسمه. وبريده وجواله
+     يبقيان للتعديل بعدها، فلا تُكتب بيانات شخصٍ على آخر بالخطأ */
+  const move = () => {
+    const who = people.find((u) => String(u.id) === to);
+    if (!who || !x.myContactId) return;
+    if (!confirm(t(
+      `نقل «${x.name}» إلى ${who.name}؟ تخرج من «جهاتي» عندك وتظهر عنده.`,
+      `Move ${x.name} to ${who.name}?`,
+    ))) return;
+    void send("/api/entities/contact", "PATCH",
+      { id: x.myContactId, entityId: x.entityId, userId: who.id, name: who.name },
+      t("نُقلت الجهة", "Moved"));
+  };
+
   async function delEntity() {
     if (!confirm(t(
       `حذف «${x.name}» من سجلّ الجهات؟ تُحذف معها كل نقاط تواصلها.`,
@@ -4089,6 +4146,68 @@ function EntCard({
   }
 
   return (
+    <div className="ec-ed">
+      <div className="r">
+        <label>{t("اسم الجهة", "Entity name")}</label>
+        <input value={name} onChange={(e) => setName(e.target.value)} disabled={busy} />
+      </div>
+      <div className="r">
+        <label>{t("القطاع", "Sector")}</label>
+        <select value={sector} onChange={(e) => setSector(e.target.value)} disabled={busy}>
+          <option value="">—</option>
+          {[...INST_SECTORS, ...(sector && !INST_SECTORS.includes(sector) ? [sector] : [])].map((v) => (
+            <option key={v} value={v}>{v}</option>
+          ))}
+        </select>
+        <button className="btn2 solid sm" disabled={busy} onClick={saveName}>
+          {t("حفظ", "Save")}
+        </button>
+      </div>
+      {x.myContactId && (
+        <div className="r">
+          <label>{t("نقل الجهة إلى", "Move to")}</label>
+          <select value={to} onChange={(e) => setTo(e.target.value)} disabled={busy}>
+            <option value="">—</option>
+            {people.map((u) => (
+              <option key={u.id} value={String(u.id)}>{u.name}</option>
+            ))}
+          </select>
+          <button className="btn2 sm" disabled={busy || !to} onClick={move}>
+            {t("نقل", "Move")}
+          </button>
+        </div>
+      )}
+      <div className="r end">
+        <button className="btn2 sm danger" disabled={busy} onClick={() => void delEntity()}>
+          {t("حذف الجهة", "Delete entity")}
+        </button>
+        <button className="btn2 sm" disabled={busy} onClick={onClose}>
+          {t("إغلاق", "Close")}
+        </button>
+      </div>
+      {err && <div className="ct-err">{err}</div>}
+      {msg && <div className="ct-ok">{msg}</div>}
+    </div>
+  );
+}
+
+function EntCard({
+  x, logo, t, onDone, openEdit,
+}: {
+  x: RegRow;
+  logo?: string;
+  t: T;
+  onDone: () => void;
+  /** تُفتح لوحةُ التحرير من أوّلها — قادمةً من تنبيه مراجعة */
+  openEdit?: boolean;
+}) {
+  const [ed, setEd] = useState(!!openEdit);
+  const ours = x.ours || [];
+  const theirs = (x.theirs || []).filter((c) => !isVro(c));
+  const vro = (x.theirs || []).filter(isVro);
+  const lvl = (x.myLevel || "primary") as MyLevel;
+
+  return (
     <div className="ecard">
       <div className="ec-h">
         <EntFace name={x.name} logo={logo} />
@@ -4096,12 +4215,15 @@ function EntCard({
           <b>{x.name}</b>
           {x.sector && <em>{x.sector}</em>}
         </span>
-        <button className="rowx ncard-x" disabled={busy} onClick={() => void delEntity()}
-                title={t("حذف الجهة", "Delete entity")} aria-label={t("حذف الجهة", "Delete entity")}>
-          ✕
+        {/* **قلمٌ واحد في الزاوية** بدل زرّ الحذف — بطلب صاحبة
+            المنصة: منه يُعدَّل كل شيء، الاسم والقطاع ومن تُسنَد
+            إليه الجهة، والحذف داخله لا في الزاوية */}
+        <button className={`rowx ec-pen ${ed ? "on" : ""}`} onClick={() => setEd(!ed)}
+                title={t("تعديل الجهة", "Edit entity")} aria-label={t("تعديل الجهة", "Edit entity")}>
+          ✎
         </button>
       </div>
-      {err && <div className="ct-err">{err}</div>}
+      {ed && <EntEdit x={x} t={t} onDone={onDone} onClose={() => setEd(false)} />}
 
       {/* **نقاط المركز تُحرَّر من هنا أيضاً** — بطلب صاحبة المنصة:
           الاستشاري المسؤول والبديل كانا للعرض فقط، فمن يفتح جهته
@@ -4159,6 +4281,7 @@ function EntitiesModal({
   onSave,
   onDelete,
   onReload,
+  askEdit,
 }: {
   rows: Row[];
   reg: RegRow[];
@@ -4168,9 +4291,12 @@ function EntitiesModal({
   onDelete: (id: string) => void;
   /** إعادة قراءة سجلّ جهاتي بعد تعديل نقطة تواصل */
   onReload: () => void;
+  /** جهةٌ تُفتح بطاقتها محرَّرةً — قادمةً من تنبيه المراجعة */
+  askEdit?: string;
 }) {
   const [edit, setEdit] = useState<Row | null>(null);
   const logos = useLogos();
+  const want = nrm(txt(askEdit));
   return (
     <div className="modal-overlay" onClick={onClose}>
       <div className="modal wide" onClick={(e) => e.stopPropagation()}>
@@ -4200,7 +4326,14 @@ function EntitiesModal({
         )}
         <div className="ecards">
           {reg.map((x) => (
-            <EntCard key={x.entityId} x={x} logo={logos[logoKey(x.name)]} t={t} onDone={onReload} />
+            <EntCard
+              key={x.entityId}
+              x={x}
+              logo={logos[logoKey(x.name)]}
+              t={t}
+              onDone={onReload}
+              openEdit={!!want && nrm(x.name) === want}
+            />
           ))}
         </div>
         <div>
@@ -6030,6 +6163,12 @@ export default function Portfolio({
   const [ready, setReady] = useState(false);
   const [custom, setCustom] = useState(false);
   const [ents, setEnts] = useState(false);
+  /* تنبيهُ مراجعة جهةٍ يفتح «جهاتي» على بطاقتها محرَّرةً */
+  const [askEdit, setAskEdit] = useState("");
+  useEffect(() => subscribeEntEdit((nm) => {
+    setAskEdit(nm);
+    setEnts(true);
+  }), []);
   /* صورة الموظف: يرفعها لنفسه، فتظهر هنا وفي «أعلى الاستشاريين
      التزاماً». تُخزَّن في مجلد avatars/ داخل سلّة الوثائق */
   const [photo, setPhoto] = useState("");
@@ -7281,8 +7420,9 @@ export default function Portfolio({
           rows={entities}
           reg={reg}
           t={t}
+          askEdit={askEdit}
           onReload={loadReg}
-          onClose={() => setEnts(false)}
+          onClose={() => { setEnts(false); setAskEdit(""); }}
           onSave={(id, data) => void pf.save("entities", id, data, entities.length + 1)}
           onDelete={(id) => {
             if (confirm(t("حذف الجهة وكل ما يتعلق بها في محفظتك؟", "Delete entity?"))) void pf.remove("entities", id);

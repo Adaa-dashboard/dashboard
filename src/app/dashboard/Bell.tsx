@@ -25,6 +25,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { apiFetch } from "@/lib/api";
 import { nrm } from "@/lib/commit";
+import { publishEntEdit } from "@/lib/entEditBus";
 import { CYCLE_CFG, CYCLE_TITLE } from "./Cycle";
 import { myPending, type Cycle, type CycleRow } from "@/lib/cycle";
 
@@ -41,6 +42,8 @@ export type Alert = {
   days: number | null;
   /** التبويب الذي يفتحه الضغط */
   tab?: string;
+  /** اسم جهةٍ تُفتح بطاقتها على لوحة التحرير مباشرةً */
+  editEnt?: string;
   /** الجهة المالكة — وجودها يُظهر زرّ «ليست جهتي» على التنبيه */
   entity?: string;
 };
@@ -224,14 +227,31 @@ export function useBell(meId: string, meName: string, extra: Alert[] = []) {
       });
 
     /* ٣) مراجعة جهات التواصل المستحقّة عليّ هذا الربع */
+    /* **صفٌّ لكل جهة لا عدداً مجملاً** — بطلب صاحبة المنصة: من
+       التنبيه نفسه يُفتح قلمُ الجهة فتُعدَّل بياناتها، بدل أن يُقال
+       «ثلاث جهات» ثم يُبحث عنها بين الجهات. */
     const due = (Array.isArray(rv.due) ? rv.due : []) as { entity?: string }[];
-    if (due.length)
+    const dueNames = due.map((x) => String(x.entity || "").trim()).filter(Boolean);
+    const DUE_MAX = 5;
+    dueNames.slice(0, DUE_MAX).forEach((nm, i) => {
       out.push({
-        id: "rev-" + due.length,
+        id: "rev-" + i + "-" + nm,
         kind: "today",
         group: "جهات التواصل",
-        title: `${due.length} جهة تحتاج مراجعة بياناتها`,
-        sub: due.slice(0, 3).map((x) => String(x.entity || "")).filter(Boolean).join(" · "),
+        title: `مراجعة بيانات «${nm}»`,
+        sub: "تُفتح للتعديل مباشرةً",
+        days: 0,
+        tab: "mypage",
+        editEnt: nm,
+      });
+    });
+    if (dueNames.length > DUE_MAX)
+      out.push({
+        id: "rev-more",
+        kind: "today",
+        group: "جهات التواصل",
+        title: `و${dueNames.length - DUE_MAX} جهة أخرى تحتاج مراجعة بياناتها`,
+        sub: "",
         days: 0,
         tab: "entities",
       });
@@ -433,12 +453,15 @@ export default function Bell({
                       onClick={() => {
                         if (a.tab && onGo) {
                           onGo(a.tab);
+                          /* الجهة تُفتح على لوحة تحريرها في «محفظتي» */
+                          if (a.editEnt) publishEntEdit(a.editEnt);
                           setOpen(false);
                         }
                       }}
                     >
                       <i />
                       <span className="n">{a.title}</span>
+                      {a.editEnt && <span className="bell-pen" aria-hidden>✎</span>}
                       {a.sub && <em>{a.sub}</em>}
                       {/* نسبةُ الجهة قد تكون خطأً — والاستشاري أدرى.
                           نفيُها يوقف احتساب طلباتها عليه ويُظهرها في

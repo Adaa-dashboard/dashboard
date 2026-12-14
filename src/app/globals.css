@@ -15638,6 +15638,27 @@ select.qsel:hover { border-color: color-mix(in srgb, var(--g-700) 35%, var(--lin
 .nq-ents .sx-tbl td:first-child { line-height: 1.5; }
 
 /* مجموعة قطاع: عنوانه ثم جهاته في ثلاثة أعمدة */
+/* قلمٌ على تنبيه مراجعة الجهة — يقول إن الضغط يفتحها للتعديل */
+.bell-pen { margin-inline-start: 6px; font-size: 11px; color: var(--g-700); }
+
+/* قلم تحرير الجهة في زاوية بطاقتها، ولوحتُه تحته */
+.ec-pen { font-size: 13px; line-height: 1; }
+.ec-pen.on { background: var(--g-800); color: #fff; border-color: var(--g-800); }
+.ec-ed {
+  border: 1px solid var(--border); border-radius: 12px; background: var(--soft);
+  padding: 10px 12px; margin: 8px 0 10px; display: grid; gap: 8px;
+}
+.ec-ed .r { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
+.ec-ed .r.end { justify-content: flex-end; }
+.ec-ed label { font-size: 11px; color: var(--ink-2); min-width: 86px; }
+.ec-ed input, .ec-ed select {
+  flex: 1; min-width: 150px; font: inherit; font-size: 12px;
+  padding: 6px 9px; border: 1px solid var(--border); border-radius: 9px;
+  background: var(--panel); color: var(--text);
+}
+.ec-ed .btn2.danger { color: var(--dgr-tx); border-color: var(--dgr-bg); }
+.ct-ok { font-size: 11px; color: var(--ok-tx); }
+
 .nq-secg { margin-bottom: 14px; }
 .nq-secg .sh {
   display: flex; flex-wrap: wrap; align-items: baseline; gap: 8px;
