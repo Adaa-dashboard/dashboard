@@ -760,7 +760,8 @@ export async function apiFetch(path: string, init: Init = {}) {
       if (!Object.keys(patch).length) return ok({ ok: true, id });
       const { data, error } = await s.from("perf_entities").update(patch).eq("id", id).select("id");
       if (error) return err(error.message, 403);
-      if (!data?.length) return err("تعديل اسم الجهة لصاحب صلاحية «تحرير الجهات»", 403);
+      if (!data?.length)
+        return err("تعديل الجهة لمن يتولّاها (نقطة تواصلها من المركز) أو لصاحب صلاحية «الجهات»", 403);
       return ok({ ok: true, id });
     }
 
