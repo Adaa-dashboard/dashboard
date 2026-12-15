@@ -437,6 +437,46 @@ export function nqEntities(rows: NQRow[]): NQEnt[] {
 }
 
 /* ---------------- ما يخصّ موظفاً بعينه ---------------- */
+/** سطرُ جهةٍ في تفصيل رقم الموظف */
+export type NQMine = { name: string; n: number; pct: number; has: boolean };
+/**
+ * تفصيلُ رقم الموظف جهةً جهة — ليتحقّق بنفسه ممّا احتُسب له.
+ * ------------------------------------------------------------
+ * تُدرَج **كل جهاته**، ومنها ما لا صفَّ له في هذه السنة: يظهر
+ * `has: false` فيعرف أنها لم تدخل الحساب (لا أنها حُسبت صفراً).
+ * ونسبةُ الجهة مرجَّحةٌ بعدد عناصرها عبر أرباع السنة، كما يجمعها
+ * `nqForEntities` تماماً — فمجموع السطور هو الرقم المعروض.
+ */
+export function nqMine(rows: NQRow[], names: Iterable<string>): NQMine[] {
+  const want = [...names].map((x) => txt(x).trim()).filter(Boolean);
+  if (!want.length) return [];
+  const pub = nqEntities(rows);
+  const out: NQMine[] = [];
+  for (const nm of want) {
+    const k = nqNrm(nm);
+    if (out.some((x) => nqNrm(x.name) === k)) continue;
+    const hits = pub.filter((x) => nqNrm(x.name) === k);
+    const n = hits.reduce((a, x) => a + x.stat.n, 0);
+    const ok = hits.reduce((a, x) => a + x.stat.ok, 0);
+    if (!hits.length) out.push({ name: nm, n: 0, pct: 0, has: false });
+    else if (n > 0) out.push({ name: nm, n, pct: Math.round((ok / n) * 100), has: true });
+    else
+      /* عرضٌ بلا أعداد (كعرض الربع الأول): المتوسط البسيط */
+      out.push({
+        name: nm,
+        n: 0,
+        pct: Math.round(hits.reduce((a, x) => a + x.stat.pct, 0) / hits.length),
+        has: true,
+      });
+  }
+  /* المحتسَبة أولاً بالأكبر عدداً، ثم ما لم يُحتسب */
+  return out.sort(
+    (a, b) => Number(b.has) - Number(a.has) || b.n - a.n || b.pct - a.pct ||
+      a.name.localeCompare(b.name, "ar"),
+  );
+}
+
+
 /**
  * نسبة الموظف = مجاميع **جهاته** — لا عمود استشاريٍّ في الملف.
  * فالمنصة تعرف من يتولّى كل جهة من سجلّ الجهات، ولا يُكتب اسمٌ

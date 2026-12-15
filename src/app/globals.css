@@ -15638,6 +15638,13 @@ select.qsel:hover { border-color: color-mix(in srgb, var(--g-700) 35%, var(--lin
 /* قلمٌ على تنبيه مراجعة الجهة — يقول إن الضغط يفتحها للتعديل */
 .bell-pen { margin-inline-start: 6px; font-size: 11px; color: var(--g-700); }
 
+/* تفصيل نسبة جودة الملاحظات في المحفظة */
+.nqm { padding: 4px 2px 2px; }
+.nqm .hint { margin: 0 0 10px; font-size: 11.5px; color: var(--muted); line-height: 1.8; }
+.nqm .sx-tbl { min-width: 0; }
+.nqm tbody tr.nq-tot td { background: var(--soft); font-weight: 800; }
+.nqm tbody tr.off td { color: var(--muted); font-size: 11.5px; }
+
 /* قلم تحرير الجهة في زاوية بطاقتها، ولوحتُه تحته */
 .ec-pen { font-size: 13px; line-height: 1; }
 .ec-pen.on { background: var(--g-800); color: #fff; border-color: var(--g-800); }

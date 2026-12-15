@@ -3,7 +3,10 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import type { ReactNode } from "react";
 import { apiFetch } from "@/lib/api";
-import { nqQuarters, nqOfQuarter, nqOfYear, nqForEntities, nqGroup, nqNrm } from "@/lib/notesq";
+import {
+  nqQuarters, nqOfQuarter, nqOfYear, nqForEntities, nqGroup, nqNrm, nqMine, nqBand,
+  type NQMine,
+} from "@/lib/notesq";
 import { loadUserData, saveUserData } from "@/lib/userdata";
 import { sb } from "@/lib/supa";
 import { commitStats, ownerMap, nrm, type CommitRow } from "@/lib/commit";
@@ -4273,6 +4276,95 @@ function EntCard({
   );
 }
 
+/* ============================================================
+   تفصيل «نسبة الالتزام بجودة ملاحظات الأداء»
+   ------------------------------------------------------------
+   الرقم وحده لا يكفي: صاحبه يريد أن يرى **أي جهاته احتُسبت له**
+   وبأي عدد عناصر — بطلب صاحبة المنصة. فالجدول يسرد جهاته كلها،
+   ومنها ما لا ملاحظات له في السنة فيظهر صريحاً أنه لم يدخل
+   الحساب (لا أنه حُسب صفراً).
+   ============================================================ */
+function NoteQModal({
+  rows, pct, n, scope, mine, t, onClose,
+}: {
+  rows: NQMine[];
+  pct: number;
+  n: number;
+  /** وصفُ المدى: السنة وعدد أرباعها */
+  scope: string;
+  /** الرقم من جهاتي أنا لا من نطاقٍ أوسع */
+  mine: boolean;
+  t: T;
+  onClose: () => void;
+}) {
+  const inn = rows.filter((x) => x.has);
+  const out = rows.filter((x) => !x.has);
+  return (
+    <div className="modal-overlay" onClick={onClose}>
+      <div className="modal" onClick={(e) => e.stopPropagation()}>
+        <div className="m-h">
+          <h3>{t("تفصيل نسبة الالتزام بجودة ملاحظات الأداء", "Notes-quality breakdown")}</h3>
+          <span className="cnt2">{scope}</span>
+          <button className="mx" onClick={onClose} aria-label="close">✕</button>
+        </div>
+        <div className="nqm">
+          <p className="hint">
+            {mine
+              ? t("جهاتك في سجلّ الجهات، ونسبةُ كلٍّ منها على أرباع السنة.",
+                  "Your entities and their yearly score.")
+              : t("جهات نطاقك، ونسبةُ كلٍّ منها على أرباع السنة.",
+                  "Entities in your scope and their yearly score.")}
+            {" "}
+            {t("والنسبة الكلية مرجَّحةٌ بعدد العناصر لا متوسطاً بسيطاً.",
+               "The total is weighted by element count.")}
+          </p>
+          <table className="sx-tbl nq-tbl">
+            <thead>
+              <tr>
+                <th>{t("اسم الجهة", "Entity")}</th>
+                <th className="c">{t("عدد العناصر", "Items")}</th>
+                <th className="c">{t("الأداء العام", "Score")}</th>
+              </tr>
+            </thead>
+            <tbody>
+              {inn.map((x) => (
+                <tr key={x.name}>
+                  <td>{x.name}</td>
+                  <td className="c">{x.n || "—"}</td>
+                  <td className="c">
+                    <span className={`nq-pc ${nqBand(x.pct).tone}`}>{x.pct}%</span>
+                  </td>
+                </tr>
+              ))}
+              {inn.length > 0 && (
+                <tr className="nq-tot">
+                  <td>{t("الإجمالي المحتسَب", "Counted total")}</td>
+                  <td className="c">{n || "—"}</td>
+                  <td className="c">
+                    <span className={`nq-pc ${nqBand(pct).tone}`}>{pct}%</span>
+                  </td>
+                </tr>
+              )}
+              {out.map((x) => (
+                <tr key={x.name} className="off">
+                  <td>{x.name}</td>
+                  <td className="c" colSpan={2}>
+                    {t("لا ملاحظات لها في هذه السنة — لم تدخل الحساب",
+                       "No notes this year — not counted")}
+                  </td>
+                </tr>
+              ))}
+              {!rows.length && (
+                <tr><td colSpan={3}>{t("لا جهات", "No entities")}</td></tr>
+              )}
+            </tbody>
+          </table>
+        </div>
+      </div>
+    </div>
+  );
+}
+
 function EntitiesModal({
   rows,
   reg,
@@ -6584,8 +6676,15 @@ export default function Portfolio({
     const names = mine ? regNames : scopeEntNames;
     if (!names.length) return null;
     const st = nqForEntities(nq.rows, names);
-    return st ? { pct: st.pct, q: nq.q, mine } : null;
+    return st ? { pct: st.pct, n: st.n, q: nq.q, mine, names } : null;
   }, [nq, regNames, scopeEntNames]);
+  /* تفصيلُ الرقم جهةً جهة — يفتحه الضغط على المربّع، فيتحقّق كلٌّ
+     ممّا احتُسب له وما لم يُحتسب */
+  const [nqOpen, setNqOpen] = useState(false);
+  const noteRows = useMemo(
+    () => (nq && noteQ ? nqMine(nq.rows, noteQ.names) : []),
+    [nq, noteQ],
+  );
   const curQ = Math.floor(new Date().getMonth() / 3) + 1;
   const qLate = entities.filter((r) => {
     const q: number[] = Array.isArray(r.data.q) ? r.data.q : [];
@@ -7324,9 +7423,12 @@ export default function Portfolio({
             {myCommit ? `${myCommit.pct}%` : changes.length ? `${commit}%` : "—"}
           </div>
         </div>
-        {/* صفرٌ لا «—» ولا رقمُ الإدارة: ما لم يُرصد للموظف شيء
-            فنسبتُه صفر — بطلب صاحبة المنصة */}
-        <div className="kp">
+        {/* الضغط يفتح تفصيلَه جهةً جهة — بطلب صاحبة المنصة: ليتحقّق
+            كلٌّ أن جهاته احتُسبت له فعلاً */}
+        <div
+          className={`kp ${noteQ ? "clickable" : ""}`}
+          onClick={() => noteQ && setNqOpen(true)}
+        >
           <div className="k">{t("نسبة الالتزام بجودة ملاحظات الأداء", "Notes quality")}</div>
           <div className="v">{noteQ ? `${noteQ.pct}%` : "—"}</div>
         </div>
@@ -7425,6 +7527,18 @@ export default function Portfolio({
             <div>{bodyOf(openW.key)}</div>
           </div>
         </div>
+      )}
+
+      {nqOpen && noteQ && (
+        <NoteQModal
+          rows={noteRows}
+          pct={noteQ.pct}
+          n={noteQ.n}
+          scope={`${noteQ.q}${noteQ.mine ? ` · ${t("جهاتي", "my entities")}` : ""}`}
+          mine={noteQ.mine}
+          t={t}
+          onClose={() => setNqOpen(false)}
+        />
       )}
 
       {ents && (
