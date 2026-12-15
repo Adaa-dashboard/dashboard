@@ -4289,13 +4289,15 @@ function EntCard({
    الحساب (لا أنه حُسب صفراً).
    ============================================================ */
 function NoteQModal({
-  rows, alt, on, pct, n, scope, mine, t, onClose, onToggle,
+  rows, alt, on, loaded, pct, n, scope, mine, t, onClose, onToggle,
 }: {
   rows: NQMine[];
   /** جهاتٌ هو بديلٌ فيها ولها ملاحظات — يضمّها إن راجعها بنفسه */
   alt: NQMine[];
   /** أسماء المضمومة منها (مُطبَّعة) */
   on: Set<string>;
+  /** وصلت بيانات جودة الملاحظات — وإلا قيل السبب بدل جدولٍ فارغ */
+  loaded: boolean;
   pct: number;
   n: number;
   /** وصفُ المدى: السنة وعدد أرباعها */
@@ -4316,6 +4318,12 @@ function NoteQModal({
           <button className="mx" onClick={onClose} aria-label="close">✕</button>
         </div>
         <div className="nqm">
+          {!loaded && (
+            <p className="hint">
+              {t("لم تصل بيانات جودة ملاحظات الأداء بعد — أعيدي تحميل الصفحة، وإن بقيت فارغةً فلم تُرفع بياناتُ أي ربع.",
+                 "Notes-quality data has not loaded yet.")}
+            </p>
+          )}
           <p className="hint">
             {mine
               ? t("الجهات التي أنت نقطة تواصلها الأساسية، ونسبةُ كلٍّ منها على أرباع السنة.",
@@ -7486,10 +7494,7 @@ export default function Portfolio({
         {/* **يُفتح ولو كان الرقم «—»**: من داخله تُعلَّم الجهات التي
             هو بديلٌ فيها وراجعها، فلو لم يُفتح إلا برقمٍ قائم لتعذّر
             الوصول إلى ما يصنع الرقم أصلاً */}
-        <div
-          className={`kp ${nq ? "clickable" : ""}`}
-          onClick={() => nq && setNqOpen(true)}
-        >
+        <div className="kp clickable" onClick={() => setNqOpen(true)}>
           <div className="k">{t("نسبة الالتزام بجودة ملاحظات الأداء", "Notes quality")}</div>
           <div className="v">{noteQ ? `${noteQ.pct}%` : "—"}</div>
         </div>
@@ -7590,14 +7595,15 @@ export default function Portfolio({
         </div>
       )}
 
-      {nqOpen && nq && (
+      {nqOpen && (
         <NoteQModal
           rows={noteRows}
           alt={noteAlt}
           on={nqAlso}
+          loaded={!!nq}
           pct={noteQ ? noteQ.pct : 0}
           n={noteQ ? noteQ.n : 0}
-          scope={`${nq.q}${noteQ?.mine ? ` · ${t("جهاتي", "my entities")}` : ""}`}
+          scope={`${nq ? nq.q : ""}${noteQ?.mine ? ` · ${t("جهاتي", "my entities")}` : ""}`}
           mine={!noteQ || noteQ.mine}
           t={t}
           onClose={() => setNqOpen(false)}
