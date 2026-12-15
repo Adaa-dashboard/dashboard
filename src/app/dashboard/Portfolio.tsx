@@ -6735,8 +6735,8 @@ export default function Portfolio({
      ممّا احتُسب له وما لم يُحتسب */
   const [nqOpen, setNqOpen] = useState(false);
   const noteRows = useMemo(
-    () => (nq && noteQ ? nqMine(nq.rows, noteQ.names).filter((x) => x.has) : []),
-    [nq, noteQ],
+    () => (nq ? nqMine(nq.rows, noteQ ? noteQ.names : nqNames).filter((x) => x.has) : []),
+    [nq, noteQ, nqNames],
   );
   /* جهاتٌ هو بديلٌ فيها ولها ملاحظات — تُعرض ليضمّها إن راجعها */
   const noteAlt = useMemo(
@@ -7483,9 +7483,12 @@ export default function Portfolio({
         </div>
         {/* الضغط يفتح تفصيلَه جهةً جهة — بطلب صاحبة المنصة: ليتحقّق
             كلٌّ أن جهاته احتُسبت له فعلاً */}
+        {/* **يُفتح ولو كان الرقم «—»**: من داخله تُعلَّم الجهات التي
+            هو بديلٌ فيها وراجعها، فلو لم يُفتح إلا برقمٍ قائم لتعذّر
+            الوصول إلى ما يصنع الرقم أصلاً */}
         <div
-          className={`kp ${noteQ ? "clickable" : ""}`}
-          onClick={() => noteQ && setNqOpen(true)}
+          className={`kp ${nq ? "clickable" : ""}`}
+          onClick={() => nq && setNqOpen(true)}
         >
           <div className="k">{t("نسبة الالتزام بجودة ملاحظات الأداء", "Notes quality")}</div>
           <div className="v">{noteQ ? `${noteQ.pct}%` : "—"}</div>
@@ -7587,15 +7590,15 @@ export default function Portfolio({
         </div>
       )}
 
-      {nqOpen && noteQ && (
+      {nqOpen && nq && (
         <NoteQModal
           rows={noteRows}
           alt={noteAlt}
           on={nqAlso}
-          pct={noteQ.pct}
-          n={noteQ.n}
-          scope={`${noteQ.q}${noteQ.mine ? ` · ${t("جهاتي", "my entities")}` : ""}`}
-          mine={noteQ.mine}
+          pct={noteQ ? noteQ.pct : 0}
+          n={noteQ ? noteQ.n : 0}
+          scope={`${nq.q}${noteQ?.mine ? ` · ${t("جهاتي", "my entities")}` : ""}`}
+          mine={!noteQ || noteQ.mine}
           t={t}
           onClose={() => setNqOpen(false)}
           onToggle={(name) => {
