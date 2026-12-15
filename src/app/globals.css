@@ -15669,7 +15669,7 @@ select.qsel:hover { border-color: color-mix(in srgb, var(--g-700) 35%, var(--lin
 .nq-secg .sh em { font-style: normal; font-size: 11px; color: var(--muted); }
 .nq-secg .sh .hi { margin: 0 auto 0 0; font-size: 11px; color: var(--ink-2); }
 
-/* سطر «نسبة الأجهزة التي حققت مستوى عالياً» فوق الأعمدة */
+/* دليل ألوان نِسَب الجهات فوق الأعمدة — بعد إزالة سطر النسبة */
 .nq-ehd {
   display: flex; flex-wrap: wrap; align-items: center; gap: 10px;
   border: 1px solid var(--border); border-radius: 13px; background: var(--panel);

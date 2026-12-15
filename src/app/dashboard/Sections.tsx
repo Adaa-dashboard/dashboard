@@ -4330,13 +4330,6 @@ function NotesQPage({ t, canEdit, add, gear }: SecPageProps) {
      الأرباع تكتفي بالأداء العام، فعمودُ أصفارٍ يُربك لا يُفيد */
   const entHasN = useMemo(() => entRows.some((x) => x.stat.n > 0), [entRows]);
   const entCols = useMemo(() => chunk3(entRows), [entRows]);
-  /* سطر العرض: كم جهةً بلغت المستوى العالي (90% فأكثر) — من كل
-     الجهات لا من المفلترة، فهو رقم الربع لا رقم البحث */
-  const entHi = useMemo(() => {
-    const hi = byEnt.filter((x) => x.stat.pct >= NQ_BANDS[0].min).length;
-    return { hi, all: byEnt.length, pct: byEnt.length ? Math.round((hi / byEnt.length) * 100) : 0 };
-  }, [byEnt]);
-
   function exportXl() {
     const head = ["الربع", ...NQ_COLS.map((c) => c.label)];
     const body = (qRows as Item[]).map((it) => [cur, ...NQ_COLS.map((c) => txt(it.data[c.k]))]);
@@ -4562,17 +4555,11 @@ function NotesQPage({ t, canEdit, add, gear }: SecPageProps) {
                يجعل الصفحة شريطاً لا يُقرأ. ويعلوه سطرُ العرض نفسه:
                كم جهةً بلغت مستوى الالتزام العالي. */
             <>
+              {/* **سطر «نسبة الأجهزة التي حققت مستوى عالياً» أُزيل**
+                  بطلب صاحبة المنصة. ويبقى دليل الألوان وحده: به
+                  تُقرأ نِسَب الجدول، فهو شرحٌ لا رقمٌ ثانٍ */}
               {entRows.length > 0 && (
                 <div className="nq-ehd">
-                  <span className="k">
-                    {t("نسبة الأجهزة التي حققت مستوى عالياً في الالتزام",
-                       "Entities at a high compliance level")}
-                  </span>
-                  <b>{AR(entHi.pct)}%</b>
-                  <em>
-                    {t(`${AR(entHi.hi)} من ${AR(entHi.all)} جهة`,
-                       `${entHi.hi} of ${entHi.all}`)}
-                  </em>
                   <span className="nq-lg">
                     {NQ_BANDS.map((b) => (
                       <span key={b.label}>
