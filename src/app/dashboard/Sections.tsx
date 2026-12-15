@@ -4230,8 +4230,13 @@ function NotesQPage({ t, canEdit, add, gear }: SecPageProps) {
     )),
     [items, qs],
   );
+  /* سنواتٌ متعدّدة في الشريط ⇒ تُلحق السنة باسم الربع تحت العمود */
+  const manyYears = useMemo(
+    () => new Set(qs.map((x) => Math.floor(nqQOrder(x.q) / 10))).size > 1,
+    [qs],
+  );
   const secCols = useMemo(() => {
-    type Col = { name: string; vals: (NQStat | null)[]; last: NQStat };
+    type Col = { name: string; vals: (NQStat | null)[]; last: NQStat; tot: NQStat | null };
     /* الترتيب بنسبة الربع الأخير، ثم ما ظهر في أرباعٍ سابقة وحدها */
     const names: string[] = [];
     const seen = new Set<string>();
@@ -4249,7 +4254,11 @@ function NotesQPage({ t, canEdit, add, gear }: SecPageProps) {
       const vals = secByQ.map((m) => m.get(k) || null);
       const last = [...vals].reverse().find(Boolean);
       if (!last) continue;
-      out.push({ name, vals, last });
+      /* **التراكمي**: مجموع أرباع المعروض — يظهر في «الكل» وحده */
+      const tn = vals.reduce((a, v) => a + (v ? v.n : 0), 0);
+      const tk = vals.reduce((a, v) => a + (v ? v.ok : 0), 0);
+      const tot: NQStat | null = tn > 0 ? { n: tn, ok: tk, pct: Math.round((tk / tn) * 100) } : null;
+      out.push({ name, vals, last, tot });
     }
     return out.filter((x) => (!f || x.name === f) && (!q || x.name.includes(q)));
   }, [bySec, secByQ, items, f, q]);
@@ -4516,25 +4525,32 @@ function NotesQPage({ t, canEdit, add, gear }: SecPageProps) {
                                 style={st ? { background: NQ_TONE[nqBand(st.pct).tone] } : undefined}
                               />
                             </div>
-                            <span className="q">{nqQShort(qq.q)}</span>
+                            <span className="q">{nqQShort(qq.q, manyYears)}</span>
                           </div>
                         );
                       })}
+                      {/* **التراكمي في «الكل»**: نسبة القطاع لأرباع
+                          المعروض كلها مرجَّحةً بعدد العناصر — بطلب
+                          صاحبة المنصة. عمودٌ مميَّز بحدٍّ لا لون
+                          ثالث، فلا يُقرأ ربعاً خامساً */}
+                      {isAll && x.tot && (
+                        <div
+                          className="c tot"
+                          title={`${x.name} — التراكمي · ${x.tot.pct}% من ${x.tot.n}`}
+                        >
+                          <div className="bw" style={{ height: `${Math.max(2, x.tot.pct)}%` }}>
+                            <span className="v">{AR(x.tot.pct)}%</span>
+                            <span className="bar" style={{ background: NQ_TONE[nqBand(x.tot.pct).tone] }} />
+                          </div>
+                          <span className="q">{t("التراكمي", "Total")}</span>
+                        </div>
+                      )}
                     </div>
                     <div className="lb">
                       {x.name}
                       <em>{t(`${AR(x.last.n)} عنصراً`, `${x.last.n}`)}</em>
                     </div>
                   </div>
-                ))}
-              </div>
-              {/* دليل الرموز: «ر1» تحت العمود، واسم الربع كاملاً هنا
-                  — الاسم الكامل تحت كل عمود يتراكب مع جاره */}
-              <div className="nqk-qs">
-                {qs.map((x) => (
-                  <span key={x.q} className={!isAll && nqNrm(x.q) === nqNrm(cur) ? "on" : ""}>
-                    <b>{nqQShort(x.q)}</b> {x.q}
-                  </span>
                 ))}
               </div>
               {/* شريط «الإجمالي» أُزيل بطلب صاحبة المنصة — الرقم نفسه

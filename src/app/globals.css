@@ -15047,17 +15047,14 @@ select.qsel:hover { border-color: color-mix(in srgb, var(--g-700) 35%, var(--lin
   font-size: 9.5px; color: var(--muted); margin-top: 5px; text-align: center;
   line-height: 1.35; overflow-wrap: anywhere; white-space: nowrap;
 }
-/* دليل رموز الأرباع أسفل المخطَّط */
-.nqk-qs {
-  display: flex; flex-wrap: wrap; gap: 6px 16px; justify-content: center;
-  margin-top: 10px; padding-top: 10px; border-top: 1px solid var(--line2);
-  font-size: 10.5px; color: var(--muted);
+/* عمود «التراكمي» في «الكل»: مفصولٌ بخطٍّ ومُعلَّمٌ باسمه الغامق
+   — لا لونٌ ثالث يُقرأ حالةً أخرى */
+.nqk .c.tot { margin-inline-start: 7px; }
+.nqk .c.tot .q { color: var(--g-900); font-weight: 800; }
+.nqk .c.tot .bw::after {
+  content: ""; position: absolute; inset-block: 0; inset-inline-start: -7px;
+  border-inline-start: 1px dashed var(--border);
 }
-.nqk-qs b {
-  font-family: "Noto Kufi Arabic", sans-serif; font-size: 10.5px;
-  font-weight: 800; color: var(--ink-2); margin-inline-end: 3px;
-}
-.nqk-qs .on, .nqk-qs .on b { color: var(--g-900); font-weight: 800; }
 
 /* الربع المختار من الشرائح: عموده أوضح من إخوته */
 .nqk .c.on .q { color: var(--g-900); font-weight: 800; }

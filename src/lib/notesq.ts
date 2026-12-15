@@ -307,12 +307,19 @@ export function nqQOrder(q: string): number {
   return y * 10 + n;
 }
 
-/** رمزٌ مختصر للربع («ر3») — تحت أعمدة المخطَّط حيث لا يتسع الاسم
-    الكامل ولا السنة؛ والأسماء كاملةً في دليلٍ أسفل المخطَّط.
-    وما لا يُفهم ترتيبه يبقى كما هو */
-export function nqQShort(q: string): string {
-  const n = nqQOrder(q) % 10;
-  return n ? `ر${n}` : q;
+/**
+ * اسم الربع تحت عمود المخطَّط: **«الأول» لا «ر1»** — بطلب صاحبة
+ * المنصة. كلمةُ الترتيب وحدها تسع تحت العمود وتُقرأ بلا دليل،
+ * بخلاف الاسم الكامل («الربع الأول 2026») الذي يتراكب مع جاره.
+ * و`withYear` تُلحق السنة حين تتعدّد سنوات المعروض فلا يلتبس
+ * «الأول» بـ«الأول». وما لا يُفهم ترتيبه يبقى كما هو.
+ */
+export function nqQShort(q: string, withYear = false): string {
+  const o = nqQOrder(q);
+  const n = o % 10;
+  if (!n) return q;
+  const y = Math.floor(o / 10);
+  return withYear && y ? `${Q_WORDS[n - 1]} ${y}` : Q_WORDS[n - 1];
 }
 
 /**
