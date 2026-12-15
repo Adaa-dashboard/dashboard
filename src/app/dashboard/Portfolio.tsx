@@ -167,6 +167,10 @@ export type CustomW = { key: string; label: string; icon: string; color: string;
 export type CustomSec = { id: string; label: string };
 
 type Prefs = {
+  /** جهاتٌ أنا **بديلٌ** فيها وأراجعها بنفسي، فتُحتسب لي في جودة
+      الملاحظات. القاعدة أن الرقم لنقطة التواصل الأساسية، وهذا
+      استثناءٌ يختاره صاحب المحفظة بنفسه لا يُفرض عليه */
+  nqAlso?: string[];
   mode: "tiles" | "table";
   layout: "two" | "one" | "three" | "main";
   order: string[];
@@ -4285,9 +4289,13 @@ function EntCard({
    الحساب (لا أنه حُسب صفراً).
    ============================================================ */
 function NoteQModal({
-  rows, pct, n, scope, mine, t, onClose,
+  rows, alt, on, pct, n, scope, mine, t, onClose, onToggle,
 }: {
   rows: NQMine[];
+  /** جهاتٌ هو بديلٌ فيها ولها ملاحظات — يضمّها إن راجعها بنفسه */
+  alt: NQMine[];
+  /** أسماء المضمومة منها (مُطبَّعة) */
+  on: Set<string>;
   pct: number;
   n: number;
   /** وصفُ المدى: السنة وعدد أرباعها */
@@ -4296,9 +4304,9 @@ function NoteQModal({
   mine: boolean;
   t: T;
   onClose: () => void;
+  onToggle: (name: string) => void;
 }) {
-  const inn = rows.filter((x) => x.has);
-  const out = rows.filter((x) => !x.has);
+  const inn = rows;
   return (
     <div className="modal-overlay" onClick={onClose}>
       <div className="modal" onClick={(e) => e.stopPropagation()}>
@@ -4310,8 +4318,8 @@ function NoteQModal({
         <div className="nqm">
           <p className="hint">
             {mine
-              ? t("جهاتك في سجلّ الجهات، ونسبةُ كلٍّ منها على أرباع السنة.",
-                  "Your entities and their yearly score.")
+              ? t("الجهات التي أنت نقطة تواصلها الأساسية، ونسبةُ كلٍّ منها على أرباع السنة.",
+                  "Entities where you are the primary contact, and their yearly score.")
               : t("جهات نطاقك، ونسبةُ كلٍّ منها على أرباع السنة.",
                   "Entities in your scope and their yearly score.")}
             {" "}
@@ -4345,20 +4353,46 @@ function NoteQModal({
                   </td>
                 </tr>
               )}
-              {out.map((x) => (
-                <tr key={x.name} className="off">
-                  <td>{x.name}</td>
-                  <td className="c" colSpan={2}>
-                    {t("لا ملاحظات لها في هذه السنة — لم تدخل الحساب",
-                       "No notes this year — not counted")}
-                  </td>
-                </tr>
-              ))}
-              {!rows.length && (
-                <tr><td colSpan={3}>{t("لا جهات", "No entities")}</td></tr>
+              {!inn.length && (
+                <tr><td colSpan={3}>{t("لا جهات محتسَبة", "Nothing counted")}</td></tr>
               )}
             </tbody>
           </table>
+
+          {/* **استثناءٌ يختاره صاحبه**: جهةٌ هو بديلٌ فيها وراجعها
+              بنفسه تُضمّ بضغطة، فلا يُحرم عملاً قام به ولا تُحتسب
+              لغير من راجع */}
+          {alt.length > 0 && (
+            <>
+              <h4 className="nqm-h">{t("جهاتٌ أنا بديلٌ فيها", "Entities where I am the backup")}</h4>
+              <p className="hint">
+                {t("لا تُحتسب لك إلا إن راجعتها بنفسك — علّمها فتدخل الرقم.",
+                   "Not counted unless you reviewed them yourself.")}
+              </p>
+              <table className="sx-tbl nq-tbl">
+                <tbody>
+                  {alt.map((x) => (
+                    <tr key={x.name}>
+                      <td>
+                        <label className="nqm-ck">
+                          <input
+                            type="checkbox"
+                            checked={on.has(nrm(x.name))}
+                            onChange={() => onToggle(x.name)}
+                          />
+                          {x.name}
+                        </label>
+                      </td>
+                      <td className="c">{x.n || "—"}</td>
+                      <td className="c">
+                        <span className={`nq-pc ${nqBand(x.pct).tone}`}>{x.pct}%</span>
+                      </td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </>
+          )}
         </div>
       </div>
     </div>
@@ -6670,20 +6704,44 @@ export default function Portfolio({
      ومدير القطاع فريقَه)، وكانت هذه تتبعه معها فيرى صاحب الجهة
      الواحدة رقم الإدارة لا رقمه. ومن لا جهة له — كالمدير — يبقى
      على نطاقه، وإلا خلا مربّعه. */
+  /* **الرقم لنقطة التواصل الأساسية وحدها** — بطلب صاحبة المنصة:
+     البديل لا يُحتسب له أداء جهةٍ يتولّاها غيره. ويبقى استثناءٌ
+     يختاره بنفسه: جهةٌ هو بديلٌ فيها وراجعها فعلاً (`nqAlso`). */
+  const regPrimary = useMemo(
+    () => reg.filter((x) => (x.myLevel || "primary") === "primary").map((x) => String(x.name || "")),
+    [reg],
+  );
+  const regAlt = useMemo(
+    () => reg.filter((x) => (x.myLevel || "primary") !== "primary").map((x) => String(x.name || "")),
+    [reg],
+  );
+  const nqAlso = useMemo(
+    () => new Set((prefs.nqAlso || []).map((x) => nrm(String(x)))),
+    [prefs.nqAlso],
+  );
+  const nqNames = useMemo(
+    () => [...regPrimary, ...regAlt.filter((n) => nqAlso.has(nrm(n)))],
+    [regPrimary, regAlt, nqAlso],
+  );
   const noteQ = useMemo(() => {
     if (!nq) return null;
-    const mine = regNames.length > 0;
-    const names = mine ? regNames : scopeEntNames;
+    const mine = nqNames.length > 0;
+    const names = mine ? nqNames : scopeEntNames;
     if (!names.length) return null;
     const st = nqForEntities(nq.rows, names);
     return st ? { pct: st.pct, n: st.n, q: nq.q, mine, names } : null;
-  }, [nq, regNames, scopeEntNames]);
+  }, [nq, nqNames, scopeEntNames]);
   /* تفصيلُ الرقم جهةً جهة — يفتحه الضغط على المربّع، فيتحقّق كلٌّ
      ممّا احتُسب له وما لم يُحتسب */
   const [nqOpen, setNqOpen] = useState(false);
   const noteRows = useMemo(
-    () => (nq && noteQ ? nqMine(nq.rows, noteQ.names) : []),
+    () => (nq && noteQ ? nqMine(nq.rows, noteQ.names).filter((x) => x.has) : []),
     [nq, noteQ],
+  );
+  /* جهاتٌ هو بديلٌ فيها ولها ملاحظات — تُعرض ليضمّها إن راجعها */
+  const noteAlt = useMemo(
+    () => (nq ? nqMine(nq.rows, regAlt).filter((x) => x.has) : []),
+    [nq, regAlt],
   );
   const curQ = Math.floor(new Date().getMonth() / 3) + 1;
   const qLate = entities.filter((r) => {
@@ -7532,12 +7590,19 @@ export default function Portfolio({
       {nqOpen && noteQ && (
         <NoteQModal
           rows={noteRows}
+          alt={noteAlt}
+          on={nqAlso}
           pct={noteQ.pct}
           n={noteQ.n}
           scope={`${noteQ.q}${noteQ.mine ? ` · ${t("جهاتي", "my entities")}` : ""}`}
           mine={noteQ.mine}
           t={t}
           onClose={() => setNqOpen(false)}
+          onToggle={(name) => {
+            const k = nrm(name);
+            const cur = (prefs.nqAlso || []).filter((x) => nrm(String(x)) !== k);
+            patch({ nqAlso: nqAlso.has(k) ? cur : [...cur, name] });
+          }}
         />
       )}
 
