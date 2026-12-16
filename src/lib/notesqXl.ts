@@ -95,9 +95,13 @@ export function nqxBuild(b: NqxBook): SheetOut[] {
   ]);
   secs.push([b.ok, b.n - b.ok, b.n, "", "", b.n ? b.ok / b.n : 0]);
 
+  /* فلتر إكسل عادي على صفّ العناوين — بديلُ فلتر PivotTable الذي
+     لا يُكتب بلا بنية جدولٍ محوري. الفرز والتصفية يعملان منه */
+  const f1 = `A3:C${3 + b.ents.length + (b.ents.length ? 1 : 0)}`;
+  const f2 = `A3:B${3 + b.secs.length * 4 + 1}`;
   return [
-    { name: NQX_S1, rows: ents, cols: [46, 18, 18], rtl: true },
-    { name: NQX_S2, rows: secs, cols: [28, 22, 4, 20, 4, 16], rtl: true },
+    { name: NQX_S1, rows: ents, cols: [46, 18, 18], rtl: true, filter: f1 },
+    { name: NQX_S2, rows: secs, cols: [28, 22, 4, 20, 4, 16], rtl: true, filter: f2 },
   ];
 }
 

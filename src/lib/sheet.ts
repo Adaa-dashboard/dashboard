@@ -252,6 +252,8 @@ export type SheetOut = {
   heights?: Record<number, number>;
   /** ورقةٌ تُقرأ من اليمين — للعربية */
   rtl?: boolean;
+  /** فلتر إكسل على مدى العناوين، مثل «A3:C106» — سهمٌ في كل عنوان */
+  filter?: string;
 };
 
 export type ZipEntry = { name: string; data: Uint8Array };
@@ -383,11 +385,15 @@ function sheetXml(sh: SheetOut): string {
       sh.merges.map((r) => `<mergeCell ref="${esc(r)}"/>`).join("") +
       "</mergeCells>"
     : "";
+  /* **ترتيبُ العناصر في الورقة مُلزِم**: `autoFilter` بعد
+     `sheetData` وقبل `mergeCells` — وضعُه بعدها يجعل إكسل يرفض
+     الملف «محتوى غير قابل للقراءة» */
+  const filt = sh.filter ? `<autoFilter ref="${esc(sh.filter)}"/>` : "";
   return (
     '<?xml version="1.0" encoding="UTF-8" standalone="yes"?>' +
     '<worksheet xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main">' +
     view + cols +
-    `<sheetData>${body}</sheetData>${merges}</worksheet>`
+    `<sheetData>${body}</sheetData>${filt}${merges}</worksheet>`
   );
 }
 
