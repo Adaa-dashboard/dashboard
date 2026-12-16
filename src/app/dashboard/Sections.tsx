@@ -4344,7 +4344,13 @@ function NotesQPage({ t, canEdit, add, gear }: SecPageProps) {
       const ok = Math.round((pct / 100) * total);
       const imp = Number.isFinite(Number(it.data.imp)) && txt(it.data.imp) !== "" ? Number(it.data.imp) : 0;
       const bad = Number.isFinite(Number(it.data.bad)) && txt(it.data.bad) !== "" ? Number(it.data.bad) : total - ok - imp;
-      return { name: txt(it.data.sector).trim(), total, ok, imp, bad: Math.max(0, bad), pct };
+      /* `label` اسم القطاع كما وصل في الملف («قطاع البنية التحتية»)
+         و`short` اسمه في الخلية الجانبية — فيعود التنزيل كما كان */
+      return {
+        name: txt(it.data.label).trim() || txt(it.data.sector).trim(),
+        short: txt(it.data.short).trim() || undefined,
+        total, ok, imp, bad: Math.max(0, bad), pct,
+      };
     });
     const n = secs.reduce((a, x) => a + x.total, 0);
     const ok = secs.reduce((a, x) => a + x.ok, 0);
@@ -4674,7 +4680,7 @@ function NotesQImport({ items, t, onDone }: { items: Item[]; t: T; onDone: () =>
         const mine = items.filter((it) => nqNrm(it.data.quarter) === qk);
         const bySecId = new Map(
           mine.filter((it) => txt(it.data.sector).trim() && !txt(it.data.row).trim())
-              .map((it) => [nqNrm(it.data.sector), it]),
+              .map((it) => [nqNrm(cxSector(txt(it.data.sector))), it]),
         );
         const byEntId = new Map(
           mine.filter((it) => txt(it.data.row) === "ent")
@@ -4683,12 +4689,22 @@ function NotesQImport({ items, t, onDone }: { items: Item[]; t: T; onDone: () =>
         let ord = items.reduce((a, b) => Math.max(a, b.ord || 0), 0);
         const put: { id: string; ord: number; data: Rec }[] = [];
         book.secs.forEach((x, i) => {
-          const was = bySecId.get(nqNrm(x.name));
-          bySecId.delete(nqNrm(x.name));
+          const key = nqNrm(cxSector(x.name));
+          const was = bySecId.get(key);
+          bySecId.delete(key);
           put.push({
             id: was?.id || `nq-x-sec-${qk.slice(0, 12)}-${i}-${Math.random().toString(36).slice(2, 6)}`,
             ord: was?.ord ?? ++ord,
-            data: { ...(was?.data || {}), quarter: q, sector: x.name, total: x.total, pct: x.pct, imp: x.imp, bad: x.bad },
+            data: {
+              ...(was?.data || {}),
+              quarter: q,
+              /* الاسم المعتمد في المنصة للتجميع، والاسم كما في الملف
+                 ليعود التنزيل مطابقاً */
+              sector: cxSector(x.name),
+              label: x.name,
+              ...(x.short ? { short: x.short } : {}),
+              total: x.total, pct: x.pct, imp: x.imp, bad: x.bad,
+            },
           });
         });
         book.ents.forEach((x, i) => {

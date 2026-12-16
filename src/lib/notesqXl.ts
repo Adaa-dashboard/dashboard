@@ -36,7 +36,13 @@ export const NQX_IMP = "بحاجة إلى تحسين";
 export const NQX_BAD = "غير ممتثل";
 
 export type NqxEnt = { name: string; pct: number; total: number };
-export type NqxSec = { name: string; total: number; ok: number; imp: number; bad: number; pct: number };
+export type NqxSec = {
+  /** الاسم كما في الملف: «قطاع البنية التحتية» — يُكتب كما وصل */
+  name: string;
+  /** الاسم القصير في الخلية الجانبية، بإملائه كما كتبته الإدارة */
+  short?: string;
+  total: number; ok: number; imp: number; bad: number; pct: number;
+};
 export type NqxBook = { ents: NqxEnt[]; secs: NqxSec[]; n: number; ok: number; pct: number };
 
 const txt = (v: unknown) => (v === null || v === undefined ? "" : String(v));
@@ -56,31 +62,42 @@ const bare = (s: string) =>
  */
 export function nqxBuild(b: NqxBook): SheetOut[] {
   const hd = (v: string): CellOut => ({ v, s: "hd" });
+  const ar = (x: string, y: string) => x.localeCompare(y, "ar");
+
+  /* **الترتيب أبجديٌّ كما يرتّبه PivotTable** لا بالنسبة ولا
+     بالعدد — فالملف المنزَّل يُقارَن بالأصل سطراً بسطر */
   const ents: CellOut[][] = [
     ["القطاع", "(All)"],
     [],
     [hd("Row Labels"), hd("Average of النسبة "), hd("Count of اسم الجهة")],
-    ...b.ents.map((e): CellOut[] => [e.name, e.pct / 100, e.total]),
+    ...[...b.ents].sort((x, y) => ar(x.name, y.name))
+      .map((e): CellOut[] => [e.name, e.pct / 100, e.total]),
   ];
   if (b.ents.length) ents.push(["Grand Total", b.n ? b.ok / b.n : 0, b.n]);
 
-  const secs: CellOut[][] = [[], [], [hd("Row Labels"), hd("Count of التقييم النهائي"), "", hd("نسبة الالتزام")]];
-  for (const s of b.secs) {
-    secs.push([s.name, s.total, "", s.total ? s.ok / s.total : 0]);
-    secs.push([NQX_IMP, s.imp]);
-    secs.push([NQX_BAD, s.bad]);
-    secs.push([NQX_OK, s.ok]);
+  /* ورقة القطاعات: كتلةٌ من أربعة صفوف لكل قطاع — صفُّه ثم
+     «بحاجة إلى تحسين» و«غير ممتثل» و«ممتثل» بهذا الترتيب.
+     والخليتان الجانبيتان في العمود D: الاسم القصير في ثاني صفوف
+     الكتلة ونسبتُه في ثالثها — موضعُهما في الملف الأصل حرفياً */
+  const secs: CellOut[][] = [[], [], [hd("Row Labels"), hd("Count of التقييم النهائي")]];
+  for (const x of [...b.secs].sort((p1, p2) => ar(p1.name, p2.name))) {
+    const short = x.short || x.name.replace(/^(ال)?قطاع\s*/, "").trim();
+    secs.push([x.name, x.total]);
+    secs.push([NQX_IMP, x.imp, "", short]);
+    secs.push([NQX_BAD, x.bad, "", x.total ? x.ok / x.total : 0]);
+    secs.push([NQX_OK, x.ok]);
   }
   secs.push(["Grand Total", b.n]);
-  secs.push([], [], []);
+  secs.push([], [], [], []);
   secs.push([
-    hd("اجمالي العناصر الممتثلة "), hd("الغير ممتثلة "), hd("اجمالي العناصر "), hd("نسبة الالتزام "),
+    hd("اجمالي العناصر الممتثلة "), hd("الغير ممتثلة "), hd("اجمالي العناصر "), "", "",
+    hd("نسبة الالتزام "),
   ]);
-  secs.push([b.ok, b.n - b.ok, b.n, b.n ? b.ok / b.n : 0]);
+  secs.push([b.ok, b.n - b.ok, b.n, "", "", b.n ? b.ok / b.n : 0]);
 
   return [
-    { name: NQX_S1, rows: ents, cols: [46, 16, 16], rtl: true },
-    { name: NQX_S2, rows: secs, cols: [30, 20, 4, 16], rtl: true },
+    { name: NQX_S1, rows: ents, cols: [46, 18, 18], rtl: true },
+    { name: NQX_S2, rows: secs, cols: [28, 22, 4, 20, 4, 16], rtl: true },
   ];
 }
 
@@ -129,8 +146,12 @@ export function nqxParse(sheets: Sheet[], knownSectors: string[] = []): NqxBook 
         if (!cur) continue;
         const v = Math.round(num(r[1]));
         if (k === nqNrm(NQX_OK)) cur.ok = v;
-        else if (k === nqNrm(NQX_IMP)) cur.imp = v;
-        else cur.bad = v;
+        else if (k === nqNrm(NQX_IMP)) {
+          cur.imp = v;
+          /* الاسم القصير من الخلية الجانبية بإملائه — فيعود كما كان */
+          const sh = txt(r[3]).trim();
+          if (sh && !/^[\d.,%\s]+$/.test(sh)) cur.short = sh;
+        } else cur.bad = v;
         continue;
       }
       if (/grand\s*total/i.test(nm)) { cur = null; continue; }
@@ -138,7 +159,8 @@ export function nqxParse(sheets: Sheet[], knownSectors: string[] = []): NqxBook 
       if (!total) { cur = null; continue; }
       /* صفُّ قطاع: اسمٌ معروف، أو مسبوقٌ بكلمة «قطاع» */
       if (!known.has(bare(nm)) && !/قطاع/.test(nm)) { cur = null; continue; }
-      cur = { name: nm.replace(/^(ال)?قطاع\s*/, "").trim(), total, ok: 0, imp: 0, bad: 0, pct: 0 };
+      /* **الاسم كما في الملف** — يُكتب كما وصل عند التنزيل */
+      cur = { name: nm, total, ok: 0, imp: 0, bad: 0, pct: 0 };
       secs.push(cur);
     }
   }
