@@ -11,6 +11,7 @@ import {
   nqKeyOf, nqNrm, nqCheck, nqBand, nqEntities, NQ_BANDS, NQ_CKEYS, type NQStat,
 } from "@/lib/notesq";
 import { writeXlsx, readXlsxSheets, readPptxSlides } from "@/lib/sheet";
+import { nqxBuild, nqxParse, type NqxBook, type NqxSec } from "@/lib/notesqXl";
 import { asset } from "@/lib/base";
 import { publishUndo } from "@/lib/undoBus";
 import { initials, toneOf } from "@/lib/entlogo";
@@ -4330,21 +4331,31 @@ function NotesQPage({ t, canEdit, add, gear }: SecPageProps) {
      الأرباع تكتفي بالأداء العام، فعمودُ أصفارٍ يُربك لا يُفيد */
   const entHasN = useMemo(() => entRows.some((x) => x.stat.n > 0), [entRows]);
   const entCols = useMemo(() => chunk3(entRows), [entRows]);
+  /* **المنزَّل هو الملف نفسه الذي تعمل عليه الإدارة** — ورقتا
+     «التزام الجهات» و«نسب التزام القطاعات» بالقيم نفسها — بطلب
+     صاحبة المنصة: يُنزَّل، تُحدَّث أرقامه، ويُرفع كما هو.
+     وتوزيع التقييم (ممتثل · بحاجة إلى تحسين · غير ممتثل) يُقرأ
+     من صفّ القطاع نفسه متى رُفع معه، فالدورة لا تفقد شيئاً. */
   function exportXl() {
-    const head = ["الربع", ...NQ_COLS.map((c) => c.label)];
-    const body = (qRows as Item[]).map((it) => [cur, ...NQ_COLS.map((c) => txt(it.data[c.k]))]);
-    const sec = [["القطاع", "نسبة الالتزام ٪", "عدد العناصر"],
-      ...bySec.map((x) => [x.name, String(x.stat.pct), String(x.stat.n)])];
-    const ent = [["الجهة", "نسبة الالتزام ٪", "عدد العناصر"],
-      ...byEnt.map((x) => [x.name, String(x.stat.pct), String(x.stat.n)])];
-    download(
-      `جودة-ملاحظات-الأداء-${cur || ""}.xlsx`,
-      writeXlsx([
-        { name: "البيانات", rows: [head, ...body] },
-        { name: "القطاعات", rows: sec },
-        { name: "الجهات", rows: ent },
-      ]),
-    );
+    const secRows = (qRows as Item[]).filter((it) => txt(it.data.sector).trim() && !txt(it.data.row).trim());
+    const secs: NqxSec[] = secRows.map((it) => {
+      const total = Math.round(Number(it.data.total) || 0);
+      const pct = Math.round(Number(it.data.pct) || 0);
+      const ok = Math.round((pct / 100) * total);
+      const imp = Number.isFinite(Number(it.data.imp)) && txt(it.data.imp) !== "" ? Number(it.data.imp) : 0;
+      const bad = Number.isFinite(Number(it.data.bad)) && txt(it.data.bad) !== "" ? Number(it.data.bad) : total - ok - imp;
+      return { name: txt(it.data.sector).trim(), total, ok, imp, bad: Math.max(0, bad), pct };
+    });
+    const n = secs.reduce((a, x) => a + x.total, 0);
+    const ok = secs.reduce((a, x) => a + x.ok, 0);
+    const book: NqxBook = {
+      ents: byEnt.map((x) => ({ name: x.name, pct: x.stat.pct, total: x.stat.n })),
+      secs,
+      n,
+      ok,
+      pct: n ? Math.round((ok / n) * 100) : 0,
+    };
+    download(`تقييم-ملاحظات-الأداء-${cur || "الكل"}.xlsx`, writeXlsx(nqxBuild(book)));
   }
 
   if (!loaded) return <div className="empty">{t("جارٍ التحميل...", "Loading...")}</div>;
@@ -4646,6 +4657,77 @@ function NotesQImport({ items, t, onDone }: { items: Item[]; t: T; onDone: () =>
     setMsg(t("جارٍ القراءة...", "Reading..."));
     try {
       const sheets = await readXlsxSheets(await file.arrayBuffer());
+
+      /* **ملف التقييم المعتمد أولاً**: ورقتا «التزام الجهات» و«نسب
+         التزام القطاعات». وهو ما تُنزّله الصفحة نفسها، فالدورة
+         مغلقة: نزّل · حدّث · ارفع. وما سواه يمرّ للمستورد العام */
+      const book = nqxParse(sheets, INST_SECTORS);
+      if (book && (book.secs.length || book.ents.length)) {
+        const qs = nqQuarters(items);
+        const last = qs[qs.length - 1]?.q || "";
+        const q = (prompt(
+          t("ما الربع الذي يخصّه هذا الملف؟", "Which quarter?"),
+          last,
+        ) || "").trim();
+        if (!q) { setMsg(""); return; }
+        const qk = nqNrm(q);
+        const mine = items.filter((it) => nqNrm(it.data.quarter) === qk);
+        const bySecId = new Map(
+          mine.filter((it) => txt(it.data.sector).trim() && !txt(it.data.row).trim())
+              .map((it) => [nqNrm(it.data.sector), it]),
+        );
+        const byEntId = new Map(
+          mine.filter((it) => txt(it.data.row) === "ent")
+              .map((it) => [nqNrm(it.data.entity), it]),
+        );
+        let ord = items.reduce((a, b) => Math.max(a, b.ord || 0), 0);
+        const put: { id: string; ord: number; data: Rec }[] = [];
+        book.secs.forEach((x, i) => {
+          const was = bySecId.get(nqNrm(x.name));
+          bySecId.delete(nqNrm(x.name));
+          put.push({
+            id: was?.id || `nq-x-sec-${qk.slice(0, 12)}-${i}-${Math.random().toString(36).slice(2, 6)}`,
+            ord: was?.ord ?? ++ord,
+            data: { ...(was?.data || {}), quarter: q, sector: x.name, total: x.total, pct: x.pct, imp: x.imp, bad: x.bad },
+          });
+        });
+        book.ents.forEach((x, i) => {
+          const was = byEntId.get(nqNrm(x.name));
+          byEntId.delete(nqNrm(x.name));
+          put.push({
+            id: was?.id || `nq-x-ent-${qk.slice(0, 12)}-${i}-${Math.random().toString(36).slice(2, 6)}`,
+            ord: was?.ord ?? ++ord,
+            data: { ...(was?.data || {}), row: "ent", quarter: q, entity: x.name, total: x.total, pct: x.pct },
+          });
+        });
+        /* جهةٌ أو قطاعٌ كان في الربع وغاب عن الملف يُحذف — وإلا بقي
+           شبحاً يرفع عدد الجهات ويُفسد الإجمالي */
+        const gone = [...bySecId.values(), ...byEntId.values()];
+        if (!confirm(t(
+          `${book.secs.length} قطاعاً و${book.ents.length} جهة في «${q}»`
+            + (gone.length ? ` · وسيُحذف ${gone.length} صفاً لم يَرِد في الملف` : "")
+            + ` · الإجمالي ${book.n} عنصراً ⇒ ${book.pct}%. متابعة؟`,
+          `${book.secs.length} sectors, ${book.ents.length} entities. Continue?`,
+        ))) { setMsg(""); return; }
+        for (let i = 0; i < put.length; i += 40) {
+          const r = await apiFetch("/api/items", {
+            method: "POST",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify({ section: "notesq", items: put.slice(i, i + 40) }),
+          });
+          if (!r.ok) {
+            const j = await r.json().catch(() => ({}));
+            setMsg(txt(j.error) || t("تعذّر الحفظ", "Save failed"));
+            return;
+          }
+        }
+        for (const it of gone)
+          await apiFetch(`/api/items?section=notesq&id=${encodeURIComponent(it.id)}`, { method: "DELETE" });
+        setMsg(t(`تم · ${book.n} عنصراً ⇒ ${book.pct}%`, `Done · ${book.pct}%`));
+        onDone();
+        return;
+      }
+
       let hit: { rows: string[][]; hi: number; map: Record<number, string> } | null = null;
       for (const sh of sheets) {
         const rs = sh.rows || [];

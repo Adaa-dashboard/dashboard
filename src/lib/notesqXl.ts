@@ -1,0 +1,153 @@
+"use client";
+
+/* ============================================================
+   ملف تقييم ملاحظات الأداء — صيغةُ المصدر المعتمدة
+   ------------------------------------------------------------
+   الملف الذي تعمل عليه الإدارة ورقتان مُستخرَجتان من PivotTable:
+
+   ١) **«التزام الجهات»** — صفٌّ لكل جهة:
+        A اسم الجهة · B متوسط «النسبة» (كسرٌ 0..1) · C عدد عناصرها
+      وآخرها `Grand Total`. وهو عينُ ما تعرضه الصفحة في تبويب
+      «الجهات»: نسبة الجهة متوسطُ نِسَب عناصرها.
+
+   ٢) **«نسب التزام القطاعات»** — لكل قطاع صفٌّ بعدد عناصره، تحته
+      ثلاثة صفوف بتوزيع التقييم النهائي:
+        ممتثل · بحاجة إلى تحسين · غير ممتثل
+      ونسبةُ التزام القطاع = **ممتثل ÷ عدد عناصره** — تحقّقٌ من
+      الملف نفسه: 53/68 = 77.9% · 169/321 = 52.6% · 64/71 = 90.1%
+      · 119/128 = 93.0%، وهي أرقام العرض الربعي حرفياً. فلا تُقرأ
+      النسبة من خلية جانبية بل تُحسب، فلا يكسرها تحريكُ خلية.
+
+   وفي أسفلها كتلةُ الإجمالي: الممتثلة · غير الممتثلة · الإجمالي ·
+   نسبة الالتزام — 405 · 183 · 588 · 68.9% ⇒ **69%**.
+
+   **القراءة والكتابة من هنا وحدهما**، فما يُنزَّل من الصفحة يُرفع
+   إليها كما هو بلا تحويل.
+   ============================================================ */
+
+import type { CellOut, SheetOut } from "./sheet";
+import { nqNrm } from "./notesq";
+
+export const NQX_S1 = "التزام الجهات";
+export const NQX_S2 = "نسب التزام القطاعات";
+/** التقييم النهائي بترتيبه في الملف */
+export const NQX_OK = "ممتثل";
+export const NQX_IMP = "بحاجة إلى تحسين";
+export const NQX_BAD = "غير ممتثل";
+
+export type NqxEnt = { name: string; pct: number; total: number };
+export type NqxSec = { name: string; total: number; ok: number; imp: number; bad: number; pct: number };
+export type NqxBook = { ents: NqxEnt[]; secs: NqxSec[]; n: number; ok: number; pct: number };
+
+const txt = (v: unknown) => (v === null || v === undefined ? "" : String(v));
+const num = (v: unknown) => {
+  const n = Number(txt(v).replace(/[٪%,\s]/g, ""));
+  return Number.isFinite(n) ? n : 0;
+};
+/** الاسم كما في الملف («قطاع البنية التحتية») ← اسم المنصة */
+const bare = (s: string) =>
+  nqNrm(s).replace(/^(ال)?قطاع\s*/, "").replace(/^ال/, "").trim();
+
+/* ---------------- الكتابة ---------------- */
+/**
+ * يبني الورقتين بالقيم نفسها وبترتيبها — فما يُنزَّل يُفتح في إكسل
+ * كما اعتادته الإدارة، ويُرفع إلى الصفحة بلا تعديل.
+ * النِسَب تُكتب كسوراً (0..1) كما في الملف الأصلي لا مئويةً.
+ */
+export function nqxBuild(b: NqxBook): SheetOut[] {
+  const hd = (v: string): CellOut => ({ v, s: "hd" });
+  const ents: CellOut[][] = [
+    ["القطاع", "(All)"],
+    [],
+    [hd("Row Labels"), hd("Average of النسبة "), hd("Count of اسم الجهة")],
+    ...b.ents.map((e): CellOut[] => [e.name, e.pct / 100, e.total]),
+  ];
+  if (b.ents.length) ents.push(["Grand Total", b.n ? b.ok / b.n : 0, b.n]);
+
+  const secs: CellOut[][] = [[], [], [hd("Row Labels"), hd("Count of التقييم النهائي"), "", hd("نسبة الالتزام")]];
+  for (const s of b.secs) {
+    secs.push([s.name, s.total, "", s.total ? s.ok / s.total : 0]);
+    secs.push([NQX_IMP, s.imp]);
+    secs.push([NQX_BAD, s.bad]);
+    secs.push([NQX_OK, s.ok]);
+  }
+  secs.push(["Grand Total", b.n]);
+  secs.push([], [], []);
+  secs.push([
+    hd("اجمالي العناصر الممتثلة "), hd("الغير ممتثلة "), hd("اجمالي العناصر "), hd("نسبة الالتزام "),
+  ]);
+  secs.push([b.ok, b.n - b.ok, b.n, b.n ? b.ok / b.n : 0]);
+
+  return [
+    { name: NQX_S1, rows: ents, cols: [46, 16, 16], rtl: true },
+    { name: NQX_S2, rows: secs, cols: [30, 20, 4, 16], rtl: true },
+  ];
+}
+
+/* ---------------- القراءة ---------------- */
+type Sheet = { name: string; rows: string[][] };
+/**
+ * يقرأ الورقتين. `null` إن لم يكن الملف بهذه الصيغة — فيُترك
+ * للمستورد العام بدل أن يُفسَّر ملفٌ آخر تفسيراً خاطئاً.
+ * ويُقبل الملف بورقة الجهات وحدها أو بورقة القطاعات وحدها.
+ */
+export function nqxParse(sheets: Sheet[], knownSectors: string[] = []): NqxBook | null {
+  const ents: NqxEnt[] = [];
+  const secs: NqxSec[] = [];
+  let gN = 0;
+  let gOk = 0;
+
+  const known = new Set(knownSectors.map(bare));
+  for (const sh of sheets) {
+    const rows = sh.rows || [];
+    /* ورقة الجهات: صفُّ عناوينٍ فيه «Average» */
+    const hi = rows.findIndex((r) => r.some((c) => /average/i.test(txt(c))));
+    if (hi >= 0) {
+      for (const r of rows.slice(hi + 1)) {
+        const nm = txt(r[0]).trim();
+        if (!nm) continue;
+        if (/grand\s*total/i.test(nm)) {
+          gN = num(r[2]);
+          gOk = (num(r[1]) <= 1 ? num(r[1]) : num(r[1]) / 100) * gN;
+          continue;
+        }
+        const raw = num(r[1]);
+        const pct = Math.round((raw <= 1 ? raw * 100 : raw));
+        const total = Math.round(num(r[2]));
+        if (!total && !pct) continue;
+        ents.push({ name: nm, pct, total });
+      }
+      continue;
+    }
+    /* ورقة القطاعات: صفُّ قطاعٍ ثم صفوف التقييم النهائي تحته */
+    let cur: NqxSec | null = null;
+    for (const r of rows) {
+      const nm = txt(r[0]).trim();
+      if (!nm) continue;
+      const k = nqNrm(nm);
+      if (k === nqNrm(NQX_OK) || k === nqNrm(NQX_IMP) || k === nqNrm(NQX_BAD)) {
+        if (!cur) continue;
+        const v = Math.round(num(r[1]));
+        if (k === nqNrm(NQX_OK)) cur.ok = v;
+        else if (k === nqNrm(NQX_IMP)) cur.imp = v;
+        else cur.bad = v;
+        continue;
+      }
+      if (/grand\s*total/i.test(nm)) { cur = null; continue; }
+      const total = Math.round(num(r[1]));
+      if (!total) { cur = null; continue; }
+      /* صفُّ قطاع: اسمٌ معروف، أو مسبوقٌ بكلمة «قطاع» */
+      if (!known.has(bare(nm)) && !/قطاع/.test(nm)) { cur = null; continue; }
+      cur = { name: nm.replace(/^(ال)?قطاع\s*/, "").trim(), total, ok: 0, imp: 0, bad: 0, pct: 0 };
+      secs.push(cur);
+    }
+  }
+  for (const s of secs) s.pct = s.total ? Math.round((s.ok / s.total) * 100) : 0;
+  if (!ents.length && !secs.length) return null;
+  /* الإجماليّ من القطاعات إن لم يحمله صفُّ Grand Total */
+  if (!gN && secs.length) {
+    gN = secs.reduce((a, s) => a + s.total, 0);
+    gOk = secs.reduce((a, s) => a + s.ok, 0);
+  }
+  return { ents, secs, n: gN, ok: gOk, pct: gN ? Math.round((gOk / gN) * 100) : 0 };
+}
