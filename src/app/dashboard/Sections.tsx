@@ -4081,7 +4081,7 @@ function NqEntCols({ cols, withN, t }: { cols: NqEnt[][]; withN: boolean; t: T }
           <thead>
             <tr>
               <th>{t("اسم الجهة", "Entity")}</th>
-              <th className="c">{t("الأداء العام", "Score")}</th>
+              <th className="c">{t("نسبة الالتزام بمعايير ملاحظات الأداء", "Compliance")}</th>
               {withN && <th className="c">{t("عدد العناصر", "Items")}</th>}
             </tr>
           </thead>

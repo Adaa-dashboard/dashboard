@@ -4339,7 +4339,7 @@ function NoteQModal({
               <tr>
                 <th>{t("اسم الجهة", "Entity")}</th>
                 <th className="c">{t("عدد العناصر", "Items")}</th>
-                <th className="c">{t("الأداء العام", "Score")}</th>
+                <th className="c">{t("نسبة الالتزام بمعايير ملاحظات الأداء", "Compliance")}</th>
               </tr>
             </thead>
             <tbody>
