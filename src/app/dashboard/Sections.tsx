@@ -4649,9 +4649,76 @@ function NotesQPage({ t, canEdit, add, gear }: SecPageProps) {
 /* رفع ملف الربع — يقبل صيغتَي الملف: صفّاً لكل عنصرٍ متعثر، أو
    صفّاً لكل جهةٍ بعددها ونسبتها. والمطابقة بالجهة والعنصر والربع،
    فإعادة رفع الملف نفسه تحدّث ولا تكرّر. */
+/** أسماء الأرباع بترتيبها — لقائمة اختيار الربع عند الرفع */
+const NQ_QNAMES = ["الأول", "الثاني", "الثالث", "الرابع"];
+
 function NotesQImport({ items, t, onDone }: { items: Item[]; t: T; onDone: () => void }) {
   const [msg, setMsg] = useState("");
+  /* ملفٌ قُرئ وينتظر اختيار ربعه ثم التأكيد — لا يُحفظ قبلهما */
+  const [pend, setPend] = useState<NqxBook | null>(null);
   const ref = useRef<HTMLInputElement>(null);
+
+  /** حفظ ملف التقييم على ربعٍ بعينه — بعد التأكيد */
+  async function runBook(book: NqxBook, q: string) {
+    const qk = nqNrm(q);
+    const mine = items.filter((it) => nqNrm(it.data.quarter) === qk);
+    const bySecId = new Map(
+      mine.filter((it) => txt(it.data.sector).trim() && !txt(it.data.row).trim())
+          .map((it) => [nqNrm(cxSector(txt(it.data.sector))), it]),
+    );
+    const byEntId = new Map(
+      mine.filter((it) => txt(it.data.row) === "ent")
+          .map((it) => [nqNrm(it.data.entity), it]),
+    );
+    let ord = items.reduce((a, b) => Math.max(a, b.ord || 0), 0);
+    const put: { id: string; ord: number; data: Rec }[] = [];
+    book.secs.forEach((x, i) => {
+      const key = nqNrm(cxSector(x.name));
+      const was = bySecId.get(key);
+      bySecId.delete(key);
+      put.push({
+        id: was?.id || `nq-x-sec-${qk.slice(0, 12)}-${i}-${Math.random().toString(36).slice(2, 6)}`,
+        ord: was?.ord ?? ++ord,
+        data: {
+          ...(was?.data || {}),
+          quarter: q,
+          sector: cxSector(x.name),
+          label: x.name,
+          ...(x.short ? { short: x.short } : {}),
+          total: x.total, pct: x.pct, imp: x.imp, bad: x.bad,
+        },
+      });
+    });
+    book.ents.forEach((x, i) => {
+      const was = byEntId.get(nqNrm(x.name));
+      byEntId.delete(nqNrm(x.name));
+      put.push({
+        id: was?.id || `nq-x-ent-${qk.slice(0, 12)}-${i}-${Math.random().toString(36).slice(2, 6)}`,
+        ord: was?.ord ?? ++ord,
+        data: { ...(was?.data || {}), row: "ent", quarter: q, entity: x.name, total: x.total, pct: x.pct },
+      });
+    });
+    /* جهةٌ أو قطاعٌ كان في الربع وغاب عن الملف يُحذف — وإلا بقي
+       شبحاً يرفع عدد الجهات ويُفسد الإجمالي */
+    const gone = [...bySecId.values(), ...byEntId.values()];
+    setMsg(t("جارٍ الحفظ...", "Saving..."));
+    for (let i = 0; i < put.length; i += 40) {
+      const r = await apiFetch("/api/items", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ section: "notesq", items: put.slice(i, i + 40) }),
+      });
+      if (!r.ok) {
+        const j = await r.json().catch(() => ({}));
+        setMsg(txt(j.error) || t("تعذّر الحفظ", "Save failed"));
+        return;
+      }
+    }
+    for (const it of gone)
+      await apiFetch(`/api/items?section=notesq&id=${encodeURIComponent(it.id)}`, { method: "DELETE" });
+    setMsg(t(`تم · ${q} · ${book.n} عنصراً ⇒ ${book.pct}%`, `Done · ${book.pct}%`));
+    onDone();
+  }
 
   const keyOf = (d: Rec) =>
     `${nqNrm(d.quarter)}|${nqNrm(d.entity)}|${nqNrm(d.name)}`;
@@ -4666,81 +4733,12 @@ function NotesQImport({ items, t, onDone }: { items: Item[]; t: T; onDone: () =>
 
       /* **ملف التقييم المعتمد أولاً**: ورقتا «التزام الجهات» و«نسب
          التزام القطاعات». وهو ما تُنزّله الصفحة نفسها، فالدورة
-         مغلقة: نزّل · حدّث · ارفع. وما سواه يمرّ للمستورد العام */
+         مغلقة: نزّل · حدّث · ارفع. وما سواه يمرّ للمستورد العام.
+         ولا يُحفظ شيء هنا: يُفتح اختيار الربع ثم التأكيد. */
       const book = nqxParse(sheets, INST_SECTORS);
       if (book && (book.secs.length || book.ents.length)) {
-        const qs = nqQuarters(items);
-        const last = qs[qs.length - 1]?.q || "";
-        const q = (prompt(
-          t("ما الربع الذي يخصّه هذا الملف؟", "Which quarter?"),
-          last,
-        ) || "").trim();
-        if (!q) { setMsg(""); return; }
-        const qk = nqNrm(q);
-        const mine = items.filter((it) => nqNrm(it.data.quarter) === qk);
-        const bySecId = new Map(
-          mine.filter((it) => txt(it.data.sector).trim() && !txt(it.data.row).trim())
-              .map((it) => [nqNrm(cxSector(txt(it.data.sector))), it]),
-        );
-        const byEntId = new Map(
-          mine.filter((it) => txt(it.data.row) === "ent")
-              .map((it) => [nqNrm(it.data.entity), it]),
-        );
-        let ord = items.reduce((a, b) => Math.max(a, b.ord || 0), 0);
-        const put: { id: string; ord: number; data: Rec }[] = [];
-        book.secs.forEach((x, i) => {
-          const key = nqNrm(cxSector(x.name));
-          const was = bySecId.get(key);
-          bySecId.delete(key);
-          put.push({
-            id: was?.id || `nq-x-sec-${qk.slice(0, 12)}-${i}-${Math.random().toString(36).slice(2, 6)}`,
-            ord: was?.ord ?? ++ord,
-            data: {
-              ...(was?.data || {}),
-              quarter: q,
-              /* الاسم المعتمد في المنصة للتجميع، والاسم كما في الملف
-                 ليعود التنزيل مطابقاً */
-              sector: cxSector(x.name),
-              label: x.name,
-              ...(x.short ? { short: x.short } : {}),
-              total: x.total, pct: x.pct, imp: x.imp, bad: x.bad,
-            },
-          });
-        });
-        book.ents.forEach((x, i) => {
-          const was = byEntId.get(nqNrm(x.name));
-          byEntId.delete(nqNrm(x.name));
-          put.push({
-            id: was?.id || `nq-x-ent-${qk.slice(0, 12)}-${i}-${Math.random().toString(36).slice(2, 6)}`,
-            ord: was?.ord ?? ++ord,
-            data: { ...(was?.data || {}), row: "ent", quarter: q, entity: x.name, total: x.total, pct: x.pct },
-          });
-        });
-        /* جهةٌ أو قطاعٌ كان في الربع وغاب عن الملف يُحذف — وإلا بقي
-           شبحاً يرفع عدد الجهات ويُفسد الإجمالي */
-        const gone = [...bySecId.values(), ...byEntId.values()];
-        if (!confirm(t(
-          `${book.secs.length} قطاعاً و${book.ents.length} جهة في «${q}»`
-            + (gone.length ? ` · وسيُحذف ${gone.length} صفاً لم يَرِد في الملف` : "")
-            + ` · الإجمالي ${book.n} عنصراً ⇒ ${book.pct}%. متابعة؟`,
-          `${book.secs.length} sectors, ${book.ents.length} entities. Continue?`,
-        ))) { setMsg(""); return; }
-        for (let i = 0; i < put.length; i += 40) {
-          const r = await apiFetch("/api/items", {
-            method: "POST",
-            headers: { "Content-Type": "application/json" },
-            body: JSON.stringify({ section: "notesq", items: put.slice(i, i + 40) }),
-          });
-          if (!r.ok) {
-            const j = await r.json().catch(() => ({}));
-            setMsg(txt(j.error) || t("تعذّر الحفظ", "Save failed"));
-            return;
-          }
-        }
-        for (const it of gone)
-          await apiFetch(`/api/items?section=notesq&id=${encodeURIComponent(it.id)}`, { method: "DELETE" });
-        setMsg(t(`تم · ${book.n} عنصراً ⇒ ${book.pct}%`, `Done · ${book.pct}%`));
-        onDone();
+        setPend(book);
+        setMsg("");
         return;
       }
 
@@ -4837,7 +4835,139 @@ function NotesQImport({ items, t, onDone }: { items: Item[]; t: T; onDone: () =>
       </button>
       <input ref={ref} type="file" accept=".xlsx,.xls" hidden onChange={pick} />
       {msg && <span className="sx-msg">{msg}</span>}
+      {pend && (
+        <NqPickQuarter
+          book={pend}
+          items={items}
+          t={t}
+          onClose={() => setPend(null)}
+          onGo={(q) => { setPend(null); void runBook(pend, q); }}
+        />
+      )}
     </>
+  );
+}
+
+/* ============================================================
+   اختيار ربع الملف المرفوع ثم تأكيده
+   ------------------------------------------------------------
+   كان الربع يُكتب في صندوق نصٍّ حرّ، وحرفٌ زائد يصنع ربعاً جديداً
+   بدل تحديث القائم. الآن قائمتان — الربع والسنة — ثم شاشةُ تأكيدٍ
+   تقول ما سيُحدَّث وما سيُضاف وما سيُحذف قبل أن يُكتب شيء.
+   ============================================================ */
+function NqPickQuarter({
+  book, items, t, onClose, onGo,
+}: {
+  book: NqxBook;
+  items: Item[];
+  t: T;
+  onClose: () => void;
+  onGo: (q: string) => void;
+}) {
+  const now = new Date();
+  const qs = useMemo(() => nqQuarters(items), [items]);
+  const last = qs[qs.length - 1]?.q || "";
+  const lastO = last ? nqQOrder(last) : 0;
+  const [qn, setQn] = useState(lastO % 10 || Math.floor(now.getMonth() / 3) + 1);
+  const [yr, setYr] = useState(Math.floor(lastO / 10) || now.getFullYear());
+  const [sure, setSure] = useState(false);
+
+  /* سنواتُ ما رُفع ومعها الحالية وجارتاها — بلا تكرار */
+  const years = useMemo(() => {
+    const set = new Set<number>(qs.map((x) => Math.floor(nqQOrder(x.q) / 10)).filter(Boolean));
+    for (const y of [now.getFullYear() - 1, now.getFullYear(), now.getFullYear() + 1]) set.add(y);
+    return [...set].sort((a, b) => a - b);
+  }, [qs, now]);
+
+  /* ربعٌ قائمٌ بنفس الترتيب والسنة ⇒ يُستعمل **اسمه كما هو**،
+     فلا يظهر «الربع الثالث 2026» بجانب «الربع الثالث 2026م» */
+  const want = yr * 10 + qn;
+  const hit = qs.find((x) => nqQOrder(x.q) === want);
+  const q = hit ? hit.q : `الربع ${NQ_QNAMES[qn - 1]} ${yr}`;
+
+  /* ما سيقع: تحديثٌ وإضافةٌ وحذف */
+  const plan = useMemo(() => {
+    const qk = nqNrm(q);
+    const mine = items.filter((it) => nqNrm(it.data.quarter) === qk);
+    const secs = new Set(
+      mine.filter((it) => txt(it.data.sector).trim() && !txt(it.data.row).trim())
+          .map((it) => nqNrm(cxSector(txt(it.data.sector)))),
+    );
+    const ents = new Set(mine.filter((it) => txt(it.data.row) === "ent").map((it) => nqNrm(it.data.entity)));
+    let upd = 0;
+    for (const x of book.secs) if (secs.delete(nqNrm(cxSector(x.name)))) upd++;
+    for (const x of book.ents) if (ents.delete(nqNrm(x.name))) upd++;
+    const all = book.secs.length + book.ents.length;
+    return { upd, add: all - upd, del: secs.size + ents.size, all };
+  }, [q, items, book]);
+
+  return (
+    <div className="modal-overlay" onClick={onClose}>
+      <div className="modal" onClick={(e) => e.stopPropagation()}>
+        <div className="m-h">
+          <h3>{t("رفع ملف تقييم ملاحظات الأداء", "Upload evaluation file")}</h3>
+          <button className="mx" onClick={onClose} aria-label="close">✕</button>
+        </div>
+        <div className="nqm">
+          <p className="hint">
+            {t(`قُرئ من الملف: ${AR(book.secs.length)} قطاعاً و${AR(book.ents.length)} جهة · `
+               + `${AR(book.n)} عنصراً ⇒ نسبة الالتزام ${AR(book.pct)}%`,
+               `${book.secs.length} sectors, ${book.ents.length} entities`)}
+          </p>
+
+          {!sure ? (
+            <>
+              <h4 className="nqm-h">{t("لأي ربع تُحدَّث هذه البيانات؟", "Which quarter?")}</h4>
+              <div className="nqp">
+                <label>
+                  {t("الربع", "Quarter")}
+                  <select value={qn} onChange={(e) => setQn(Number(e.target.value))}>
+                    {NQ_QNAMES.map((w, i) => (
+                      <option key={w} value={i + 1}>{`الربع ${w}`}</option>
+                    ))}
+                  </select>
+                </label>
+                <label>
+                  {t("السنة", "Year")}
+                  <select value={yr} onChange={(e) => setYr(Number(e.target.value))}>
+                    {years.map((y) => (
+                      <option key={y} value={y}>{y}</option>
+                    ))}
+                  </select>
+                </label>
+              </div>
+              <p className={`nqp-q ${hit ? "" : "new"}`}>
+                <b>{q}</b>
+                {hit
+                  ? t("ربعٌ قائم — ستُحدَّث بياناته", "existing quarter — will be updated")
+                  : t("ربعٌ جديد — سيُضاف للصفحة", "new quarter — will be added")}
+              </p>
+              <div className="nqp-act">
+                <button className="btn2" onClick={onClose}>{t("إلغاء", "Cancel")}</button>
+                <button className="btn2 solid" onClick={() => setSure(true)}>{t("متابعة", "Continue")}</button>
+              </div>
+            </>
+          ) : (
+            <>
+              <h4 className="nqm-h">{t("تأكيد قبل الحفظ", "Confirm")}</h4>
+              <ul className="nqp-sum">
+                <li>{t("الربع", "Quarter")}: <b>{q}</b></li>
+                <li>{t("صفوفٌ ستُحدَّث", "Updated")}: <b>{AR(plan.upd)}</b></li>
+                <li>{t("صفوفٌ ستُضاف", "Added")}: <b>{AR(plan.add)}</b></li>
+                <li className={plan.del ? "warn" : ""}>
+                  {t("صفوفٌ ستُحذف — لم تَرِد في الملف", "Deleted — not in the file")}: <b>{AR(plan.del)}</b>
+                </li>
+                <li>{t("الإجمالي بعد الرفع", "Total")}: <b>{AR(book.n)}</b> {t("عنصراً", "items")} ⇒ <b>{AR(book.pct)}%</b></li>
+              </ul>
+              <div className="nqp-act">
+                <button className="btn2" onClick={() => setSure(false)}>{t("رجوع", "Back")}</button>
+                <button className="btn2 solid" onClick={() => onGo(q)}>{t("تأكيد الرفع", "Upload")}</button>
+              </div>
+            </>
+          )}
+        </div>
+      </div>
+    </div>
   );
 }
 
