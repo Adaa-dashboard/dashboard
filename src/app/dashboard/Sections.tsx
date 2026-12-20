@@ -4355,7 +4355,10 @@ function NotesQPage({ t, canEdit, add, gear }: SecPageProps) {
     const n = secs.reduce((a, x) => a + x.total, 0);
     const ok = secs.reduce((a, x) => a + x.ok, 0);
     const book: NqxBook = {
-      ents: byEnt.map((x) => ({ name: x.name, pct: x.stat.pct, total: x.stat.n })),
+      ents: byEnt.map((x) => ({
+        name: x.name, pct: x.stat.pct, total: x.stat.n,
+        sector: cxSector(x.sector) || entSec[nqNrm(x.name)] || "",
+      })),
       secs,
       n,
       ok,
@@ -4695,7 +4698,11 @@ function NotesQImport({ items, t, onDone }: { items: Item[]; t: T; onDone: () =>
       put.push({
         id: was?.id || `nq-x-ent-${qk.slice(0, 12)}-${i}-${Math.random().toString(36).slice(2, 6)}`,
         ord: was?.ord ?? ++ord,
-        data: { ...(was?.data || {}), row: "ent", quarter: q, entity: x.name, total: x.total, pct: x.pct },
+        data: {
+          ...(was?.data || {}), row: "ent", quarter: q, entity: x.name,
+          total: x.total, pct: x.pct,
+          ...(x.sector ? { sector: cxSector(x.sector) } : {}),
+        },
       });
     });
     /* جهةٌ أو قطاعٌ كان في الربع وغاب عن الملف يُحذف — وإلا بقي

@@ -35,7 +35,13 @@ export const NQX_OK = "ممتثل";
 export const NQX_IMP = "بحاجة إلى تحسين";
 export const NQX_BAD = "غير ممتثل";
 
-export type NqxEnt = { name: string; pct: number; total: number };
+export type NqxEnt = {
+  name: string;
+  pct: number;
+  total: number;
+  /** قطاع الجهة — عمودٌ رابع في الورقة، عليه الفلتر */
+  sector?: string;
+};
 export type NqxSec = {
   /** الاسم كما في الملف: «قطاع البنية التحتية» — يُكتب كما وصل */
   name: string;
@@ -66,12 +72,16 @@ export function nqxBuild(b: NqxBook): SheetOut[] {
 
   /* **الترتيب أبجديٌّ كما يرتّبه PivotTable** لا بالنسبة ولا
      بالعدد — فالملف المنزَّل يُقارَن بالأصل سطراً بسطر */
+  /* **عمودُ القطاع رابعاً وعليه الفلتر** — بطلب صاحبة المنصة:
+     تُختار منه جهةٌ واحدةٌ فتظهر جهاتُ ذلك القطاع وحدها. وفلترُ
+     PivotTable في B1 لا يُكتب بلا بنية جدولٍ محوري، فالفلتر
+     العامل هو فلتر العمود. والأعمدة الثلاثة الأولى في مواضعها */
   const ents: CellOut[][] = [
     ["القطاع", "(All)"],
     [],
-    [hd("Row Labels"), hd("Average of النسبة "), hd("Count of اسم الجهة")],
+    [hd("Row Labels"), hd("Average of النسبة "), hd("Count of اسم الجهة"), hd("القطاع")],
     ...[...b.ents].sort((x, y) => ar(x.name, y.name))
-      .map((e): CellOut[] => [e.name, e.pct / 100, e.total]),
+      .map((e): CellOut[] => [e.name, e.pct / 100, e.total, e.sector || ""]),
   ];
   if (b.ents.length) ents.push(["Grand Total", b.n ? b.ok / b.n : 0, b.n]);
 
@@ -97,10 +107,10 @@ export function nqxBuild(b: NqxBook): SheetOut[] {
 
   /* فلتر إكسل عادي على صفّ العناوين — بديلُ فلتر PivotTable الذي
      لا يُكتب بلا بنية جدولٍ محوري. الفرز والتصفية يعملان منه */
-  const f1 = `A3:C${3 + b.ents.length + (b.ents.length ? 1 : 0)}`;
+  const f1 = `A3:D${3 + b.ents.length + (b.ents.length ? 1 : 0)}`;
   const f2 = `A3:B${3 + b.secs.length * 4 + 1}`;
   return [
-    { name: NQX_S1, rows: ents, cols: [46, 18, 18], rtl: true, filter: f1 },
+    { name: NQX_S1, rows: ents, cols: [46, 18, 18, 24], rtl: true, filter: f1 },
     { name: NQX_S2, rows: secs, cols: [28, 22, 4, 20, 4, 16], rtl: true, filter: f2 },
   ];
 }
@@ -136,7 +146,8 @@ export function nqxParse(sheets: Sheet[], knownSectors: string[] = []): NqxBook 
         const pct = Math.round((raw <= 1 ? raw * 100 : raw));
         const total = Math.round(num(r[2]));
         if (!total && !pct) continue;
-        ents.push({ name: nm, pct, total });
+        const sec = txt(r[3]).trim();
+        ents.push({ name: nm, pct, total, ...(sec ? { sector: sec } : {}) });
       }
       continue;
     }
